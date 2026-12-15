@@ -2,6 +2,11 @@
 
 Wünsche und offene Punkte. Neue Wünsche aus dem Chat hier und im Wissensspeicher (Dokument 17) eintragen.
 
+## Wünsche von Lennart (15.12.2026)
+
+- **Tal und Brücke in einem Schritt einstellen:** Die Geometrie von Brücke und Tal gehört in denselben Abschnitt, weil sie zusammenhängt – z. B. ändert die Talbreite an der Kante auch die Länge der Brücke. Offen: Schritte 1 und 2 zusammenlegen oder die abhängigen Werte (Spannweite, Brückenlänge, Pylonhöhe) direkt unter den Talreglern anzeigen.
+- **Brücke um 30° gedreht:** Wirkt wahrscheinlich besser, wenn die Brücke nicht parallel zu den Kanten des Modells läuft, sondern um 30° gedreht ist. Brücke und Tal bleiben dabei im rechten Winkel zueinander – also Tal und Brücke gemeinsam im Block drehen. Offen: 30° fest oder als Regler; die Brücke wird im Block schräg und darf an keiner Ecke über den Rand ragen (begrenzt die Brückenlänge); die Taschen im Tal folgen der Drehung, die Druckteile der Brücke bleiben unverändert.
+
 ## Offen nach Version 1.0 (15.12.2026)
 
 1. **Probedruck und Bambu Studio:** Projektdatei öffnen, beide Platten slicen; ein massives Modell (z. B. Bogenbrücke) und einen Bausatz (z. B. Hängebrücke) drucken. Prüfen: Sitz der Brücke in den Taschen (Spiel 0,3 mm), Zapfen in den Schlitzen (Spiel 0,2 mm), Stabilität der 1,2-mm-Seile und -Hänger, Lesbarkeit der Unterseite. Danach Spiele, Mindeststärken und die Formel für Material und Druckzeit anpassen.
