@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brückengenerator</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M2 28 L9 12 L23 12 L30 28 Z' fill='%238E9089'/%3E%3Cpath d='M3 11 H29 V14 H3 Z' fill='%232B5F8A'/%3E%3Cpath d='M7 14 Q16 2 25 14' fill='none' stroke='%232B5F8A' stroke-width='2.4'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<header>
+  <h1>Brückengenerator <span id="ver"></span></h1>
+  <nav>
+    <button id="btnSave" class="ghost" title="Einstellungen als Datei speichern">Einstellungen speichern</button>
+    <label class="ghost btnlike" title="Gespeicherte Einstellungen laden">Einstellungen laden<input id="fileLoad" type="file" accept=".json,application/json" hidden></label>
+    <a class="ghost btnlike" href="https://github.com/lennartbrokate-hue/Brueckengenerator#readme" target="_blank" rel="noopener">Anleitung</a>
+  </nav>
+</header>
+<main>
+<aside id="side">
+  <details open id="st1"><summary><b>1</b> Tal <small data-sum="1"></small></summary>
+    <label>Modell: Breite × Tiefe × Höhe</label>
+    <div class="row">
+      <input id="vLength" class="num" type="number" min="100" max="240" step="1" title="Breite in Brückenrichtung (mm)">
+      <span class="unit">×</span>
+      <input id="vDepth" class="num" type="number" min="30" max="160" step="1" title="Tiefe vorne–hinten (mm)">
+      <span class="unit">×</span>
+      <input id="vHeight" class="num" type="number" min="25" max="160" step="0.2" title="Höhe der Hochflächen (mm)">
+      <span class="unit">mm</span>
+    </div>
+    <label>Talbreite an der Kante</label>
+    <div class="row"><input id="vTopR" type="range" min="30" max="216" step="1"><input id="vTop" class="num" type="number" min="30" max="216" step="1"><span class="unit">mm</span></div>
+    <label>Taltiefe</label>
+    <div class="row"><input id="vDeepR" type="range" min="8" max="154" step="1"><input id="vDeep" class="num" type="number" min="8" max="154" step="1"><span class="unit">mm</span></div>
+    <label>Talform</label>
+    <div class="seg" id="vForm"><button data-v="v">V-Tal</button><button data-v="u">U-Tal</button><button data-v="sohle">Sohlental</button><button data-v="schlucht">Schlucht</button></div>
+    <div id="floorRow"><label>Breite der Talsohle</label>
+      <div class="row"><input id="vFloorR" type="range" min="4" max="120" step="1"><input id="vFloor" class="num" type="number" min="4" max="120" step="1"><span class="unit">mm</span></div></div>
+    <label>Talgrund verschieben (links … rechts)</label>
+    <div class="row"><input id="vAsym" type="range" min="-1" max="1" step="0.05"><span class="unit" id="vAsymV"></span></div>
+    <label>Windung des Tals</label>
+    <div class="row"><input id="vMeander" type="range" min="0" max="1" step="0.05"><span class="unit" id="vMeanderV"></span></div>
+    <label>Felsstruktur</label>
+    <div class="row"><input id="vRough" type="range" min="0" max="1" step="0.05"><span class="unit" id="vRoughV"></span></div>
+    <label>Zufallszahl der Struktur</label>
+    <div class="row"><input id="vSeed" class="num" type="number" min="0" max="99999" step="1"><button id="btnDice" title="Neue Felsstruktur">Neu würfeln</button></div>
+    <label class="check"><input id="vRiver" type="checkbox"> Fluss im Talgrund</label>
+    <div id="riverRow" class="row"><label>Flussbreite</label><input id="vRiverW" class="num" type="number" min="3" max="20" step="0.5"><span class="unit">mm</span></div>
+  </details>
+
+  <details open id="st2"><summary><b>2</b> Brücke <small data-sum="2"></small></summary>
+    <div class="types" id="bType"></div>
+    <p class="hint" id="typeInfo"></p>
+    <div class="row">
+      <label>Brückenbreite<input id="bWidth" type="number" min="12" max="60" step="0.2"></label>
+      <label>Auflager je Seite<input id="bBearing" type="number" min="5" max="25" step="0.5"></label>
+    </div>
+    <div class="opt" data-type="balken">
+      <div class="row"><label>Größte Feldweite<input id="balkenField" type="number" min="15" max="200" step="1"></label><label>Pfeilerbreite<input id="balkenPier" type="number" min="2.4" max="12" step="0.1"></label></div>
+      <label class="check"><input id="balkenHaunch" type="checkbox"> Vouten (Verstärkung an den Pfeilern)</label>
+    </div>
+    <div class="opt" data-type="viadukt">
+      <div class="row"><label>Größte Bogenweite<input id="viaduktArch" type="number" min="10" max="80" step="1"></label>
+        <label>Etagen<select id="viaduktTiers"><option value="auto">automatisch</option><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label></div>
+    </div>
+    <div class="opt" data-type="bogen">
+      <label>Pfeilverhältnis (Bogenhöhe : Spannweite)</label>
+      <div class="row"><span class="unit">1 :</span><input id="bogenRiseR" type="range" min="2.5" max="9" step="0.1"><input id="bogenRise" class="num" type="number" min="2.5" max="9" step="0.1"></div>
+      <div class="row"><label>Abstand der Ständer<input id="bogenSpacing" type="number" min="5" max="25" step="0.5"></label><span></span></div>
+    </div>
+    <div class="opt" data-type="fachwerk">
+      <label>Fachwerk</label>
+      <div class="seg" id="fachwerkPattern"><button data-v="warren">Warren</button><button data-v="pratt">Pratt</button><button data-v="howe">Howe</button></div>
+      <label>Trägerhöhe (Höhe : Länge)</label>
+      <div class="row"><span class="unit">1 :</span><input id="fachwerkDepthR" type="range" min="5" max="16" step="0.5"><input id="fachwerkDepth" class="num" type="number" min="5" max="16" step="0.5"></div>
+    </div>
+    <div class="opt" data-type="stabbogen">
+      <label>Pfeilverhältnis (Bogenhöhe : Spannweite)</label>
+      <div class="row"><span class="unit">1 :</span><input id="stabbogenRiseR" type="range" min="3.5" max="10" step="0.1"><input id="stabbogenRise" class="num" type="number" min="3.5" max="10" step="0.1"></div>
+      <div class="row"><label>Abstand der Hänger<input id="stabbogenSpacing" type="number" min="4" max="20" step="0.5"></label><span></span></div>
+    </div>
+    <div class="opt" data-type="haenge">
+      <label>Durchhang des Tragseils (Durchhang : Spannweite)</label>
+      <div class="row"><span class="unit">1 :</span><input id="haengeSagR" type="range" min="6" max="14" step="0.5"><input id="haengeSag" class="num" type="number" min="6" max="14" step="0.5"></div>
+      <div class="row"><label>Seitenfelder (Anteil)<input id="haengeSide" type="number" min="0.05" max="0.5" step="0.05"></label><label>Abstand der Hänger<input id="haengeSpacing" type="number" min="4" max="20" step="0.5"></label></div>
+    </div>
+    <div class="opt" data-type="schraegseil">
+      <label>Seilanordnung</label>
+      <div class="seg" id="schraegseilLayout"><button data-v="harfe">Harfe</button><button data-v="halbfaecher">Halbfächer</button><button data-v="faecher">Fächer</button></div>
+      <div class="row"><label>Pylonhöhe (Anteil der Spannweite)<input id="schraegseilPylon" type="number" min="0.12" max="0.4" step="0.01"></label><label>Seilabstand<input id="schraegseilSpacing" type="number" min="4" max="25" step="0.5"></label></div>
+      <div class="row"><label>Seitenfelder (Anteil)<input id="schraegseilSide" type="number" min="0.05" max="0.5" step="0.05"></label><span></span></div>
+    </div>
+    <label>Maßstab (nur für die Angabe der echten Größe)</label>
+    <div class="row"><span class="unit">1 :</span><input id="scale" type="number" min="50" max="50000" step="50"></div>
+    <p class="hint" id="realInfo"></p>
+  </details>
+
+  <details id="st3"><summary><b>3</b> Druck und Passung <small data-sum="3"></small></summary>
+    <div class="row">
+      <label>Dicke der Ansichten<input id="pPlate" type="number" min="1.6" max="4" step="0.2"></label>
+      <label>Fahrbahnplatte<input id="pDeck" type="number" min="1.6" max="3.2" step="0.2"></label>
+    </div>
+    <div class="row">
+      <label>Mindeststärke Seile/Stäbe<input id="pMember" type="number" min="0.8" max="3" step="0.1"></label>
+      <label>Spiel Zapfen je Seite<input id="pFit" type="number" min="0.05" max="0.5" step="0.05"></label>
+    </div>
+    <div class="row">
+      <label>Spiel Brücke im Tal<input id="pSeat" type="number" min="0.1" max="0.8" step="0.05"></label><span></span>
+    </div>
+    <p class="hint">Alle Brückenteile liegen flach auf dem Druckbett – keine Stützen, keine Überhänge. Massive Brücken (Balken, Viadukt, Bogen) sind ein Teil und liegen auf der Seite. Bausätze bestehen aus zwei Ansichten, der Fahrbahnplatte und Querriegeln. Die Spiele sind Startwerte und noch nicht im Druck erprobt.</p>
+  </details>
+
+  <details id="st4"><summary><b>4</b> Unterseite <small data-sum="4"></small></summary>
+    <label>Zeile 1 (z. B. Namen)<input id="uLine1" type="text" maxlength="60"></label>
+    <label>Zeile 2 (z. B. Datum)<input id="uLine2" type="text" maxlength="60"></label>
+    <label>Hersteller<input id="uMaker" type="text" maxlength="60"></label>
+    <label>Charge<input id="uCharge" type="text" maxlength="60" placeholder="automatisch: Datum-P1S"></label>
+    <p class="hint">Wird 0,6 mm tief und gespiegelt in den Boden des Tals geprägt. Hersteller und Chargencode gehören nach der Produktsicherheitsverordnung ans Produkt (Wissensspeicher Dokument 03); die volle Anschrift kann auf den Beileger.</p>
+  </details>
+
+  <details open id="st5"><summary><b>5</b> Farben <small data-sum="5"></small></summary>
+    <div class="chips" id="presets"></div>
+    <table id="fil"><tbody>
+      <tr><td>Tal</td><td><input type="color" id="cValley"></td><td><input type="text" id="lValley"></td><td><select id="kValley"></select></td></tr>
+      <tr><td>Wasser</td><td><input type="color" id="cWater"></td><td><input type="text" id="lWater"></td><td><select id="kWater"></select></td></tr>
+      <tr><td>Brücke</td><td><input type="color" id="cBridge"></td><td><input type="text" id="lBridge"></td><td><select id="kBridge"></select></td></tr>
+    </tbody></table>
+    <p class="hint">Gleiche Farbe bei Tal und Wasser = einfarbiges Tal ohne Farbwechsel. Die Brücke liegt auf einer eigenen Platte und braucht keinen Wechsel.</p>
+  </details>
+
+  <div id="actions"><button id="btnBuild" class="primary">Modell erzeugen</button><button id="btnCancel" hidden>Abbrechen</button></div>
+  <label class="check"><input id="auto" type="checkbox" checked> bei jeder Änderung neu rechnen</label>
+  <div id="busy" hidden><span id="busyText"></span><div class="bar"><i id="busyBar"></i></div></div>
+  <div id="err" class="err" hidden></div>
+
+  <div id="out" hidden>
+    <h2>Ergebnis</h2>
+    <dl id="stats"></dl>
+    <ul id="warns"></ul>
+    <h2>Zusammenbau</h2>
+    <ul id="assembly" class="small"></ul>
+    <div class="dl">
+      <button id="dl3mf" class="primary">Bambu-Studio-Projekt (.3mf)</button>
+      <button id="dlStl">STL-Dateien (.zip)</button>
+      <button id="dlRep">Prüfbericht (.txt)</button>
+    </div>
+  </div>
+</aside>
+<section id="view">
+  <div class="tabs"><button data-tab="model" class="on">Modell</button><button data-tab="plates">Druckplatten</button></div>
+  <div id="three"></div>
+</section>
+</main>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
