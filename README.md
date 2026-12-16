@@ -10,13 +10,24 @@ Gehört zum Projekt „3D-Druckservice Rostock“ (Idee I-019 in der Ideensammlu
 
 ## Bedienung
 
-1. **Tal:** Modellgröße (Breite in Brückenrichtung × Tiefe × Höhe, bis 240 mm), Talbreite an der Kante, Taltiefe, Talform (**V-Tal, U-Tal, Sohlental, Schlucht**), Talgrund nach links/rechts verschieben, Windung, Felsstruktur mit Zufallszahl („Neu würfeln“), Fluss im Talgrund.
-2. **Brücke:** Typ (siehe unten), Brückenbreite, Auflagerlänge auf den Hochflächen und die Einstellungen des Typs. Der Maßstab dient nur der Angabe, wie groß die Brücke in echt wäre.
-3. **Druck und Passung:** Dicke der Ansichten und der Fahrbahnplatte (Bausatz), Mindeststärke von Seilen und Streben, Spiel der Zapfen und Spiel der Brücke im Tal.
-4. **Unterseite:** zwei freie Zeilen (z. B. Namen und Datum) und Hersteller mit Chargencode – 0,6 mm tief und gespiegelt in den Boden geprägt.
-5. **Farben:** Tal, Wasser, Brücke (Vorlagen Natur, Klassisch, Wald, Nacht). Gleiche Farbe für Tal und Wasser ergibt ein einfarbiges Tal.
+1. **Tal und Brücke** – alles, was die Maße bestimmt, in einem Schritt: Brückentyp, Modellgröße (Breite × Tiefe × Höhe, bis 240 mm), Talbreite an der Kante (≈ Spannweite), Taltiefe, Talform (**V-Tal, U-Tal, Sohlental, Schlucht**), Brückenbreite und der Schalter **„Tal und Brücke um 30° drehen“**. Darunter stehen nach jedem Rechnen die Maße der Brücke (Spannweite, Länge, Bogen- bzw. Pylonhöhe).
+2. **Brücke im Detail:** die Einstellungen des Typs (siehe unten) und der Maßstab für die Angabe, wie groß die Brücke in echt wäre.
+3. **Gelände:** Talgrund nach links/rechts verschieben, Windung, Felsstruktur mit Zufallszahl („Neu würfeln“), Fluss im Talgrund.
+4. **Druck und Passung:** Dicke der Ansichten und der Fahrbahnplatte (Bausatz), Mindeststärke von Seilen und Streben, Spiel der Zapfen und der Brücke im Tal, Detailgrad des Tals (automatisch: am PC 0,5 mm, auf dem Handy 0,7 mm). Die Auflager auf den Hochflächen sind fest 10 mm lang.
+5. **Unterseite:** zwei freie Zeilen (z. B. Namen und Datum) und Hersteller mit Chargencode – 0,6 mm tief und gespiegelt in den Boden geprägt.
+6. **Farben:** Tal, Wasser, Brücke (Vorlagen Natur, Klassisch, Wald, Nacht). Gleiche Farbe für Tal und Wasser ergibt ein einfarbiges Tal.
 
 Bei jeder Änderung rechnet das Modell neu (2–4 s). Oben rechts wechselt die Vorschau zwischen **Modell** und **Druckplatten**. Downloads: **Bambu-Studio-Projekt (.3mf)** mit P1S, 0,20 mm, Textured PEI und Filamenten, **STL-Dateien** und **Prüfbericht**. Einstellungen lassen sich als Datei speichern und laden.
+
+### Gedreht (30°)
+
+<p><img src="bilder/gedreht.png" width="80%" alt="Hängebrücke und Steinbogen-Viadukt, Tal und Brücke um 30° im Block gedreht"></p>
+
+Mit dem Schalter liegen Tal und Brücke um 30° gedreht im Block – die Brücke läuft schräg zu den Kanten, Tal und Brücke bleiben im rechten Winkel zueinander. Die Brücke darf an keiner Ecke über den Rand ragen; deshalb erhöht der Generator beim Einschalten die Tiefe des Modells so weit wie nötig (höchstens 160 mm) und begrenzt die Talbreite, wenn es trotzdem nicht reicht. Ein Hinweis unter dem Schalter sagt, was er geändert hat. Ein tieferes Modell braucht mehr Material (Standard 200 × 100 × 70 mm: ca. 300 g statt ca. 215 g). Die Druckteile der Brücke ändern sich nicht, nur die Taschen im Tal folgen der Drehung.
+
+### Handy
+
+Hochkant steht die 3D-Vorschau oben und bleibt beim Blättern stehen (⤢ vergrößert sie), darunter die Schritte – auf dem Handy ist immer nur einer offen –, unten fest der Knopf „Modell erzeugen“ und „Ergebnis ↓“. Quer und auf dem Tablet stehen Schritte und Vorschau nebeneinander. Tippflächen mindestens 40 px, Eingabefelder mit 16 px Schrift (kein Hineinzoomen beim Antippen), kein seitliches Scrollen; das Modell dreht man mit einem Finger und zoomt mit zwei. Bricht eine Berechnung wegen zu wenig Arbeitsspeicher ab, nennt die Seite den Grund und schlägt Detailgrad „mittel“ oder den PC vor.
 
 ## Brückentypen
 
@@ -68,7 +79,7 @@ Abhängige Maße rechnet der Generator selbst aus: Bei der Bogenbrücke sucht er
 - `js/preview.js` – 3D-Vorschau (three.js)
 - `js/vendor.js` – Bibliotheken über jsDelivr (feste Versionen)
 - `js/lib/` – aus dem Topografie-Generator bzw. Generator 3D-Shop übernommen (Geometrie, Schrift, Prüfungen, Bambu-Projektdatei, STL)
-- `test/` – Modelltest, Robustheitstest (Node) und Browsertest (Playwright) ohne Internet
+- `test/` – Modelltest, Robustheitstest (Node), Browsertest und Handy-Test (Playwright) ohne Internet
 - `Liste_naechste_Version.md` – Wünsche und Ideen für die nächste Version
 
 Kein Bauschritt nötig: Die Seite läuft so, wie sie im Repository liegt. Lokal zum Ausprobieren einen kleinen Webserver im Ordner starten (z. B. `python -m http.server 8765`) und `http://localhost:8765` öffnen – per Doppelklick startet der Rechenprozess nicht.
@@ -80,10 +91,14 @@ Kein Bauschritt nötig: Die Seite läuft so, wie sie im Repository liegt. Lokal 
 npm install manifold-3d@3.5.5 fflate@0.8.2 opentype.js@1.3.4 @fontsource/fira-sans@5.3.1 three@0.170.0
 # alle Typen bauen, Projektdateien nach /tmp/bg schreiben:
 NODE_MODULES=./node_modules node --import ./test/register.mjs test/model_test.mjs alle v /tmp/bg
-# 7 Typen × 11 Tal- und Druckeinstellungen:
+# 7 Typen × 15 Tal- und Druckeinstellungen (davon 4 gedreht):
 NODE_MODULES=./node_modules node --import ./test/register.mjs test/matrix_test.mjs
 # Browser (Chrome) mit Bildschirmfotos und Downloads nach /tmp/bg-browser:
 NODE_MODULES=./node_modules python3 test/browser_test.py
+# Handy: Layout auf 5 Bildschirmgrößen, Bedienung mit echten Touch-Ereignissen:
+NODE_MODULES=./node_modules python3 test/phone_test.py
 ```
 
-Stand 15.12.2026 (Version 1.0): Robustheitstest 77/77 ohne Fehler (alle Netze geschlossen, jedes Brückenteil ein Körper, Schnittvolumen unter 0,05 mm³), Browsertest für alle sieben Typen ohne Konsolenfehler, Projektdateien mit `verify3mf.py` und lib3mf aus dem Generator 3D-Shop geprüft. **Noch ohne Test in Bambu Studio selbst und ohne Probedruck.**
+Stand 16.12.2026 (Version 1.1): Robustheitstest 105/105 ohne Fehler (alle Netze geschlossen, jedes Brückenteil ein Körper, Schnittvolumen unter 0,05 mm³, auch gedreht), Browsertest für alle sieben Typen ohne Konsolenfehler, Handy-Test 35 Prüfungen ohne Fehler (320 × 568, 360 × 740, 390 × 844, quer 844 × 390, Tablet 768 × 1024; Typ wählen, drehen, 3D-Modell mit einem Finger drehen und mit zwei zoomen, Text tippen, Projektdatei laden), Projektdateien mit `verify3mf.py` und lib3mf aus dem Generator 3D-Shop geprüft. **Noch ohne Test in Bambu Studio selbst, ohne Probedruck und ohne echtes Handy.**
+
+Version 1.1 (16.12.2026): Tal und Brücke in einem Schritt mit Anzeige der Brückenmaße, Schalter „um 30° drehen“, Auflager fest 10 mm, Handy-Ansicht, Detailgrad des Tals. Version 1.0 (15.12.2026): erste Fassung.

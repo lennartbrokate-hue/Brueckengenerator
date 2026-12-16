@@ -1,12 +1,18 @@
 // app.js – Oberfläche: Eingaben, Berechnung im Worker, Vorschau und Downloads.
 import { Preview } from './preview.js';
-import { DEFAULTS, normalize, TYPES, FORMS, PRESETS, VERSION, fmt, safeName, realSpan } from './params.js';
+import { DEFAULTS, normalize, TYPES, FORMS, PRESETS, VERSION, fmt, safeName, realSpan, limits, ROT_DEG } from './params.js';
 
 const $ = (id) => document.getElementById(id);
 const KINDS = { PLA: 'PLA Basic', 'PLA-Matte': 'PLA Matte', 'PETG-HF': 'PETG HF' };
 const ROLES = [['valley', 'Valley'], ['water', 'Water'], ['bridge', 'Bridge']];
 const KEY = 'brueckengenerator.params';
+const RUN = 'brueckengenerator.running';
+const PAIRS = ['vTop', 'vDeep', 'vFloor', 'bWidth', 'bogenRise', 'fachwerkDepth', 'stabbogenRise', 'haengeSag'];
 const S = { params: null, worker: null, built: null, view: 'model', timer: null, seq: 0, preview: null };
+
+/** Handy oder schmales Fenster (wie im Topografie-Generator) */
+const isPhone = () => window.matchMedia('(max-width: 760px)').matches || (window.matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 820);
+const effectiveDetail = (d) => (d !== 'auto' ? d : isPhone() || (navigator.deviceMemory && navigator.deviceMemory <= 4) ? 'mittel' : 'hoch');
 
 // ---------------------------------------------------------------------------
 // Einstellungen ↔ Oberfläche
@@ -25,12 +31,12 @@ const segGet = (id) => { const b = $(id).querySelector('button.on'); return b ? 
 function toUI() {
   const p = S.params, v = p.valley, b = p.bridge, q = p.print;
   setVal('vLength', v.length); setVal('vDepth', v.depth); setVal('vHeight', v.height);
-  setPair('vTop', v.topWidth); setPair('vDeep', v.valleyDepth); setPair('vFloor', v.floorWidth);
+  setPair('vTop', v.topWidth); setPair('vDeep', v.valleyDepth); setPair('vFloor', v.floorWidth); setPair('bWidth', b.width);
   segSet('vForm', v.form);
+  $('vRotate').checked = v.rotate;
   setVal('vAsym', v.asym); setVal('vMeander', v.meander); setVal('vRough', v.rough); setVal('vSeed', v.seed);
   $('vRiver').checked = v.river; setVal('vRiverW', v.riverWidth);
   for (const btn of $('bType').querySelectorAll('button')) btn.classList.toggle('on', btn.dataset.v === b.type);
-  setVal('bWidth', b.width); setVal('bBearing', b.bearing);
   setVal('balkenField', b.balken.maxField); setVal('balkenPier', b.balken.pier); $('balkenHaunch').checked = b.balken.haunch;
   setVal('viaduktArch', b.viadukt.maxArch); setVal('viaduktTiers', b.viadukt.tiers);
   setPair('bogenRise', b.bogen.rise); setVal('bogenSpacing', b.bogen.spacing);
@@ -39,7 +45,7 @@ function toUI() {
   setPair('haengeSag', b.haenge.sag); setVal('haengeSide', b.haenge.side); setVal('haengeSpacing', b.haenge.spacing);
   segSet('schraegseilLayout', b.schraegseil.layout); setVal('schraegseilPylon', b.schraegseil.pylon); setVal('schraegseilSide', b.schraegseil.side); setVal('schraegseilSpacing', b.schraegseil.spacing);
   setVal('scale', p.scale);
-  setVal('pPlate', q.plate); setVal('pDeck', q.deck); setVal('pMember', q.member); setVal('pFit', q.fit); setVal('pSeat', q.seat);
+  setVal('pPlate', q.plate); setVal('pDeck', q.deck); setVal('pMember', q.member); setVal('pFit', q.fit); setVal('pSeat', q.seat); setVal('pDetail', q.detail);
   setVal('uLine1', p.under.line1); setVal('uLine2', p.under.line2); setVal('uMaker', p.under.maker); setVal('uCharge', p.under.charge);
   for (const [role, id] of ROLES) {
     const f = p.filaments[p.slots[role] - 1];
@@ -59,15 +65,16 @@ function fromUI() {
     slots[r.role] = i + 1;
   }
   const typeBtn = $('bType').querySelector('button.on');
+  const type = typeBtn ? typeBtn.dataset.v : 'bogen';
   S.params = normalize({
-    name: [$('uLine1').value.trim(), TYPES[typeBtn ? typeBtn.dataset.v : 'bogen'].label].filter(Boolean).join(' – '),
+    name: [$('uLine1').value.trim(), TYPES[type].label].filter(Boolean).join(' – '),
     valley: {
       length: n('vLength'), depth: n('vDepth'), height: n('vHeight'), topWidth: n('vTop'), valleyDepth: n('vDeep'),
       form: segGet('vForm'), floorWidth: n('vFloor'), asym: n('vAsym'), meander: n('vMeander'), rough: n('vRough'),
-      seed: n('vSeed'), river: $('vRiver').checked, riverWidth: n('vRiverW'),
+      seed: n('vSeed'), river: $('vRiver').checked, riverWidth: n('vRiverW'), rotate: $('vRotate').checked,
     },
     bridge: {
-      type: typeBtn ? typeBtn.dataset.v : 'bogen', width: n('bWidth'), bearing: n('bBearing'),
+      type, width: n('bWidth'),
       balken: { maxField: n('balkenField'), pier: n('balkenPier'), haunch: $('balkenHaunch').checked },
       viadukt: { maxArch: n('viaduktArch'), tiers: $('viaduktTiers').value },
       bogen: { rise: n('bogenRise'), spacing: n('bogenSpacing') },
@@ -76,10 +83,30 @@ function fromUI() {
       haenge: { sag: n('haengeSag'), side: n('haengeSide'), spacing: n('haengeSpacing') },
       schraegseil: { layout: segGet('schraegseilLayout'), pylon: n('schraegseilPylon'), side: n('schraegseilSide'), spacing: n('schraegseilSpacing') },
     },
-    print: { plate: n('pPlate'), deck: n('pDeck'), member: n('pMember'), fit: n('pFit'), seat: n('pSeat') },
+    print: { plate: n('pPlate'), deck: n('pDeck'), member: n('pMember'), fit: n('pFit'), seat: n('pSeat'), detail: $('pDetail').value },
     under: { line1: $('uLine1').value, line2: $('uLine2').value, maker: $('uMaker').value, charge: $('uCharge').value },
     scale: n('scale'), filaments, slots,
   });
+  // begrenzte Werte (z. B. Talbreite bei gedrehter Brücke) sofort in den Feldern zeigen
+  const v = S.params.valley;
+  if (Math.abs(n('vTop') - v.topWidth) > 0.01) setPair('vTop', v.topWidth);
+  if (Math.abs(n('vFloor') - v.floorWidth) > 0.01) setPair('vFloor', v.floorWidth);
+  if (Math.abs(n('bWidth') - S.params.bridge.width) > 0.01) setPair('bWidth', S.params.bridge.width);
+}
+
+/** Kurzfassung der Brückenmaße für Schritt 1 */
+function geoText(m) {
+  const i = m.info || {};
+  const parts = [`<b>Spannweite ${fmt(m.span, 1)} mm</b>`, `Brücke ${fmt(m.bridgeLength, 1)} mm lang`];
+  if (m.type === 'bogen' && i.rise) parts.push(`Bogen ${fmt(i.archSpan, 0)} mm weit, ${fmt(i.rise, 1)} mm hoch (1 : ${fmt(i.ratio, 1)})`);
+  if (m.type === 'balken') parts.push(`${i.fields} ${i.fields === 1 ? 'Feld' : 'Felder'} à ${fmt(i.field, 0)} mm, Träger ${fmt(i.girder, 1)} mm`);
+  if (m.type === 'viadukt') parts.push(`${i.arches} Bögen${i.tiers > 1 ? ` in ${i.tiers} Etagen` : ''}`);
+  if (m.type === 'fachwerk') parts.push(`Träger ${fmt(i.trussDepth, 1)} mm hoch, ${i.panels} Felder`);
+  if (m.type === 'stabbogen') parts.push(`Bogen ${fmt(i.rise, 1)} mm hoch, ${i.hangers} Hänger`);
+  if (m.type === 'haenge') parts.push(`Pylone ${fmt(i.towerH, 1)} mm über der Fahrbahn, ${i.hangers} Hänger`);
+  if (m.type === 'schraegseil') parts.push(`Pylone ${fmt(i.pylonH, 1)} mm über der Fahrbahn, ${i.stays} Seile`);
+  parts.push(`Auflager je 10 mm`);
+  return parts.join(' · ');
 }
 
 /** Sichtbarkeit, Grenzen der Regler und Kurzfassungen der Schritte. */
@@ -90,19 +117,23 @@ function refreshUI() {
   $('floorRow').hidden = v.form !== 'sohle';
   $('riverRow').hidden = !v.river;
   $('typeInfo').textContent = `${T.info} ${T.mode === 'massiv' ? 'Druck: ein Teil, liegend.' : 'Druck: Bausatz aus flachen Teilen, verklebt ausliefern.'}`;
-  for (const [id, max] of [['vTop', v.length - 24], ['vDeep', v.height - 6], ['vFloor', v.topWidth - 12]]) {
+  const lim = limits(p);
+  const maxTop = Math.floor(lim.maxTop);
+  for (const [id, max] of [['vTop', maxTop], ['vDeep', v.height - 6], ['vFloor', v.topWidth - 12], ['bWidth', Math.min(60, v.depth - 8)]]) {
     $(id).max = max; $(id + 'R').max = max;
   }
   $('vAsymV').textContent = fmt(v.asym, 2);
   $('vMeanderV').textContent = fmt(v.meander, 2);
   $('vRoughV').textContent = fmt(v.rough, 2);
   for (const id of ['pPlate', 'pDeck', 'pFit']) $(id).disabled = T.mode === 'massiv';
+  const det = { balken: `Felder bis ${b.balken.maxField} mm`, viadukt: `Bögen bis ${b.viadukt.maxArch} mm`, bogen: `Pfeil 1 : ${fmt(b.bogen.rise, 1)}`, fachwerk: `${b.fachwerk.pattern[0].toUpperCase() + b.fachwerk.pattern.slice(1)}, 1 : ${fmt(b.fachwerk.depth, 1)}`, stabbogen: `Pfeil 1 : ${fmt(b.stabbogen.rise, 1)}`, haenge: `Durchhang 1 : ${fmt(b.haenge.sag, 1)}`, schraegseil: { harfe: 'Harfe', halbfaecher: 'Halbfächer', faecher: 'Fächer' }[b.schraegseil.layout] };
   const sum = {
-    1: `${v.length} × ${v.depth} × ${fmt(v.height, 1)} mm · ${FORMS[v.form]}`,
-    2: T.label,
-    3: T.mode === 'massiv' ? `ein Teil · Spiel ${fmt(p.print.seat, 2)} mm` : `Bausatz · Spiel ${fmt(p.print.fit, 2)} mm`,
-    4: p.under.line1 || p.under.maker || '–',
-    5: ROLES.map(([r]) => p.filaments[p.slots[r] - 1].label || p.filaments[p.slots[r] - 1].color).join(' · '),
+    1: `${T.short} · ${v.length} × ${v.depth} × ${fmt(v.height, 1)} mm${v.rotate ? ` · ${ROT_DEG}°` : ''}`,
+    2: det[b.type],
+    3: `${FORMS[v.form]}${v.river ? ' mit Fluss' : ''}`,
+    4: T.mode === 'massiv' ? `ein Teil · Spiel ${fmt(p.print.seat, 2)} mm` : `Bausatz · Spiel ${fmt(p.print.fit, 2)} mm`,
+    5: p.under.line1 || p.under.maker || '–',
+    6: ROLES.map(([r]) => p.filaments[p.slots[r] - 1].label || p.filaments[p.slots[r] - 1].color).join(' · '),
   };
   for (const [k, s] of Object.entries(sum)) document.querySelector(`[data-sum="${k}"]`).textContent = s;
   if (S.built && S.built.meta.type === b.type) {
@@ -112,13 +143,36 @@ function refreshUI() {
   } else $('realInfo').textContent = '';
 }
 
+/** Drehung ein: Tiefe bei Bedarf so weit erhöhen, dass die gedrehte Brücke samt Auflagern passt. */
+function onRotate() {
+  const note = $('rotNote');
+  const want = +$('vTop').value; // gewünschte Talbreite, bevor sie begrenzt wird
+  if (!$('vRotate').checked) { note.hidden = true; return; }
+  fromUI();
+  const msgs = [];
+  const need = limits(S.params, want).needDepth;
+  if (need > S.params.valley.depth) {
+    const d = Math.min(160, need);
+    setVal('vDepth', d);
+    msgs.push(`Tiefe auf ${d} mm erhöht, damit die gedrehte Brücke samt Auflagern ins Modell passt.`);
+  }
+  setPair('vTop', want);
+  fromUI();
+  const maxTop = Math.floor(limits(S.params).maxTop);
+  if (want > maxTop + 0.5) msgs.push(`Talbreite auf ${maxTop} mm begrenzt.`);
+  msgs.push(`Gedreht passt bei ${S.params.valley.depth} mm Tiefe eine Talbreite bis ${maxTop} mm. Ein tieferes Modell braucht mehr Material.`);
+  note.textContent = msgs.join(' ');
+  note.hidden = false;
+}
+
 function changed() {
   fromUI();
   try { localStorage.setItem(KEY, JSON.stringify(S.params)); } catch (e) { /* egal */ }
   refreshUI();
+  if (!$('vRotate').checked) $('rotNote').hidden = true;
   if ($('auto').checked) {
     clearTimeout(S.timer);
-    S.timer = setTimeout(build, 450);
+    S.timer = setTimeout(() => build(false), isPhone() ? 700 : 450);
   }
 }
 
@@ -145,11 +199,15 @@ function runWorker(msg, transfer = [], onProgress = null) {
       else resolve(m);
     };
     w.addEventListener('message', h);
+    w.onerror = (e) => { w.removeEventListener('message', h); reject(new Error(e.message || 'Rechenprozess abgebrochen')); };
     w.postMessage({ ...msg, id }, transfer);
   });
 }
 
-async function build() {
+const MEM_MSG = 'Für diese Einstellungen reicht der Arbeitsspeicher dieses Geräts nicht. Bitte Detailgrad „mittel“ oder ein kleineres Modell wählen oder die Seite an einem PC öffnen.';
+const isMemError = (m) => /memory|Speicher|allocation|out of bounds|RangeError/i.test(m || '');
+
+async function build(fromButton = false) {
   clearTimeout(S.timer);
   fromUI();
   if (S.worker) S.worker.terminate();
@@ -158,23 +216,33 @@ async function build() {
   $('err').hidden = true;
   $('btnCancel').hidden = false;
   busy('Rechne …', 0.02);
+  const params = JSON.parse(JSON.stringify(S.params));
+  params.print.detail = effectiveDetail(params.print.detail);
+  try { localStorage.setItem(RUN, '1'); } catch (e) { /* egal */ }
   try {
-    const res = await runWorker({ type: 'build', params: JSON.parse(JSON.stringify(S.params)) }, [], (m) => busy(`${m.step} …`, m.frac));
+    const res = await runWorker({ type: 'build', params }, [], (m) => busy(`${m.step} …`, m.frac));
     if (mine !== S.worker) return;
     S.built = res;
     showResult();
+    if (isPhone()) {
+      $('btnToOut').hidden = false;
+      if (fromButton) $('out').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   } catch (e) {
     if (mine !== S.worker) return;
-    $('err').textContent = 'Fehler: ' + e.message;
+    $('err').textContent = isMemError(e.message) ? MEM_MSG : 'Fehler: ' + e.message;
     $('err').hidden = false;
+    if (isMemError(e.message)) { S.worker.terminate(); S.worker = null; }
   } finally {
-    if (mine === S.worker) { $('busy').hidden = true; $('btnCancel').hidden = true; }
+    try { localStorage.removeItem(RUN); } catch (e) { /* egal */ }
+    if (mine === S.worker || !S.worker) { $('busy').hidden = true; $('btnCancel').hidden = true; }
   }
 }
 
 function cancel() {
   if (S.worker) S.worker.terminate();
   S.worker = null;
+  try { localStorage.removeItem(RUN); } catch (e) { /* egal */ }
   $('busy').hidden = true;
   $('btnCancel').hidden = true;
 }
@@ -190,9 +258,10 @@ function showView(keep) {
 function showResult() {
   const r = S.built, m = r.meta, rep = r.report;
   showView(true);
+  $('geoInfo').innerHTML = geoText(m);
   const parts = m.parts.map((x) => `${x.count}× ${x.name} (${x.size[0]} × ${x.size[1]} × ${x.size[2]} mm)`).join('<br>');
   const rows = [
-    ['Brücke', `${m.typeLabel} – ${m.mode === 'massiv' ? 'ein Teil, liegend gedruckt' : 'Bausatz aus flachen Teilen'}`],
+    ['Brücke', `${m.typeLabel} – ${m.mode === 'massiv' ? 'ein Teil, liegend gedruckt' : 'Bausatz aus flachen Teilen'}${m.rotate ? `, ${m.rotate}° gedreht` : ''}`],
     ['Spannweite', `${fmt(m.span, 1)} mm, Brücke ${fmt(m.bridgeLength, 1)} mm lang`],
     ['Teile', parts],
     ['Druckplatten', `${r.nPlates} (Tal${r.nPlates > 2 ? `, Brücke auf ${r.nPlates - 1} Platten` : ', Brücke'})`],
@@ -217,7 +286,7 @@ function download(bytes, name, type) {
 }
 
 async function exportFile(kind) {
-  if (!S.built) return;
+  if (!S.built || !S.worker) return;
   const base = `${safeName(S.params.under.line1 || 'Bruecke')}_${safeName(TYPES[S.params.bridge.type].label)}`;
   try {
     busy('Datei wird erstellt …', 0.5);
@@ -243,6 +312,11 @@ async function exportFile(kind) {
   }
 }
 
+function toggleBig() {
+  $('view').classList.toggle('big');
+  setTimeout(() => S.preview.resize(), 60);
+}
+
 // ---------------------------------------------------------------------------
 // Verdrahtung
 // ---------------------------------------------------------------------------
@@ -252,21 +326,23 @@ function wire() {
   $('presets').innerHTML = Object.entries(PRESETS).map(([k, pr]) => `<button data-p="${k}">${pr.label}</button>`).join('');
   for (const [, id] of ROLES) $('k' + id).innerHTML = Object.entries(KINDS).map(([k, l]) => `<option value="${k}">${l}</option>`).join('');
   // Regler und Zahlenfelder koppeln
-  for (const id of ['vTop', 'vDeep', 'vFloor', 'bogenRise', 'fachwerkDepth', 'stabbogenRise', 'haengeSag']) {
+  for (const id of PAIRS) {
     $(id + 'R').addEventListener('input', () => { $(id).value = $(id + 'R').value; changed(); });
     $(id).addEventListener('change', () => { $(id + 'R').value = $(id).value; changed(); });
   }
   for (const el of document.querySelectorAll('#side input, #side select')) {
-    if (el.id.endsWith('R') && $(el.id.slice(0, -1))) continue;
-    if (['vTop', 'vDeep', 'vFloor', 'bogenRise', 'fachwerkDepth', 'stabbogenRise', 'haengeSag', 'auto'].includes(el.id)) continue;
+    if (PAIRS.includes(el.id) || PAIRS.includes(el.id.replace(/R$/, '')) || ['auto', 'vRotate', 'fileLoad'].includes(el.id)) continue;
     el.addEventListener(el.type === 'range' || el.type === 'color' ? 'input' : 'change', changed);
   }
+  $('vRotate').addEventListener('change', () => { onRotate(); changed(); });
   for (const id of ['vForm', 'fachwerkPattern', 'schraegseilLayout']) {
     $(id).addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; segSet(id, b.dataset.v); changed(); });
   }
   $('bType').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     for (const x of $('bType').querySelectorAll('button')) x.classList.toggle('on', x === b);
+    // Hänge- und Schrägseilbrücken brauchen hinter den Kanten mehr Platz – gedreht ggf. tiefer
+    if ($('vRotate').checked) onRotate();
     changed();
   });
   $('presets').addEventListener('click', (e) => {
@@ -275,16 +351,26 @@ function wire() {
     changed();
   });
   $('btnDice').addEventListener('click', () => { $('vSeed').value = Math.floor(Math.random() * 99999); changed(); });
-  $('btnBuild').addEventListener('click', build);
+  $('btnBuild').addEventListener('click', () => build(true));
   $('btnCancel').addEventListener('click', cancel);
+  $('btnToOut').addEventListener('click', () => $('out').scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  $('btnBig').addEventListener('click', toggleBig);
   $('dl3mf').addEventListener('click', () => exportFile('3mf'));
   $('dlStl').addEventListener('click', () => exportFile('stl'));
   $('dlRep').addEventListener('click', () => exportFile('report'));
-  for (const b of document.querySelectorAll('.tabs button')) {
+  for (const b of document.querySelectorAll('.tabs button[data-tab]')) {
     b.addEventListener('click', () => {
       S.view = b.dataset.tab;
-      for (const x of document.querySelectorAll('.tabs button')) x.classList.toggle('on', x === b);
+      for (const x of document.querySelectorAll('.tabs button[data-tab]')) x.classList.toggle('on', x === b);
       showView(false);
+    });
+  }
+  // Handy: immer nur ein Schritt offen, der geöffnete rückt unter die Ansicht
+  for (const d of document.querySelectorAll('#side > details')) {
+    d.addEventListener('toggle', () => {
+      if (!d.open || !isPhone()) return;
+      for (const o of document.querySelectorAll('#side > details')) if (o !== d && o.open) o.open = false;
+      setTimeout(() => d.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30);
     });
   }
   $('btnSave').addEventListener('click', () => {
@@ -300,7 +386,7 @@ function wire() {
       S.params = normalize(j.params || j);
       toUI();
       changed();
-      build();
+      build(false);
     } catch (err) {
       $('err').textContent = 'Datei nicht lesbar: ' + err.message;
       $('err').hidden = false;
@@ -312,6 +398,15 @@ function wire() {
 load();
 wire();
 toUI();
+if (S.params.valley.rotate) onRotate();
 S.preview = new Preview($('three'));
 window.__bg = S; // für Tests
-build();
+// Hat der Browser die Seite während einer Berechnung beendet (zu wenig Speicher), Hinweis
+// zeigen und nicht sofort wieder rechnen. Beim normalen Verlassen der Seite gilt das nicht.
+window.addEventListener('pagehide', () => { try { localStorage.removeItem(RUN); } catch (e) { /* egal */ } });
+let crashed = false;
+try { crashed = !!localStorage.getItem(RUN); localStorage.removeItem(RUN); } catch (e) { /* egal */ }
+if (crashed) {
+  $('err').textContent = 'Die letzte Berechnung wurde vom Browser abgebrochen. ' + MEM_MSG;
+  $('err').hidden = false;
+} else build(false);

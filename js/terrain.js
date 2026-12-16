@@ -3,8 +3,10 @@
 // z = h(x, y); damit hat das Gelände nie Überhänge und druckt ohne Stützen.
 import * as G from './lib/geo.js';
 import { ZU } from './lib/geo.js';
+import { limits } from './params.js';
 
-export const CELL = 0.5; // Rasterweite in mm
+export const CELL = 0.5; // Rasterweite in mm (Detailgrad „hoch“; „mittel“ 0,7 mm)
+export const cellFor = (detail) => (detail === 'mittel' ? 0.7 : CELL);
 
 /** kleiner, schneller Zufallsgenerator mit Startwert (mulberry32) */
 export function rng(seed) {
@@ -36,6 +38,26 @@ function valueNoise(seed, cell) {
   };
 }
 
+
+/**
+ * Lage von Tal und Brücke im Block. Örtliche Koordinaten: u entlang der Brücke, v entlang
+ * des Tals; ohne Drehung ist u = x und v = y. Mit Drehung sind beide um die Blockmitte
+ * gedreht – Tal und Brücke bleiben im rechten Winkel zueinander.
+ */
+export function makeFrame(p) {
+  const L = p.valley.length, D = p.valley.depth;
+  const lim = limits(p);
+  const c = Math.cos(lim.th), s = Math.sin(lim.th);
+  const cx = L / 2, cy = D / 2;
+  const toBlock = (u, v) => [cx + (u - cx) * c - (v - cy) * s, cy + (u - cx) * s + (v - cy) * c];
+  const toLocal = (x, y) => [cx + (x - cx) * c + (y - cy) * s, cy - (x - cx) * s + (y - cy) * c];
+  // v-Bereich, den der Block in örtlichen Koordinaten überdeckt
+  const corners = [[0, 0], [L, 0], [L, D], [0, D]].map(([x, y]) => toLocal(x, y));
+  const vMin = Math.min(...corners.map((q) => q[1])), vMax = Math.max(...corners.map((q) => q[1]));
+  const uMinB = Math.min(...corners.map((q) => q[0])), uMaxB = Math.max(...corners.map((q) => q[0]));
+  return { L, D, cx, cy, th: lim.th, deg: lim.deg, c, s, toBlock, toLocal, hMax: lim.hMax, uMin: cx - lim.hMax, uMax: cx + lim.hMax, vMin, vMax, uMinB, uMaxB };
+}
+
 /** Querschnitt: Anteil der Taltiefe, der in der relativen Hangposition s (0 = Sohle, 1 = Kante) erreicht ist. */
 function shape(form, s) {
   if (s <= 0) return 0;
@@ -52,7 +74,7 @@ function shape(form, s) {
  * Tal aufbauen. v = params.valley. Rückgabe: Raster Z (Oberfläche ohne Wasser), Kennwerte
  * und Hilfsfunktionen. Alle Höhen sind auf 0,2 mm (Schichthöhe) ausgelegt.
  */
-export function makeValley(v) {
+export function makeValley(v, F, cell = CELL) {
   const L = v.length, D = v.depth, zTop = v.height;
   const T = v.valleyDepth;
   const zFloor = Math.round((zTop - T) / 0.2) * 0.2;
@@ -74,16 +96,16 @@ export function makeValley(v) {
   const n3 = valueNoise(v.seed * 7 + 3, 1.8);
   const rough = v.rough;
 
-  const c = CELL;
+  const c = cell;
   const nx = Math.round(L / c) + 1, ny = Math.round(D / c) + 1;
   const g = { x0: 0, y0: 0, c, nx, ny };
   const Z = new Float32Array(nx * ny);
   const runL = half + off, runR = half - off;
   for (let j = 0; j < ny; j++) {
-    const y = j * c;
-    const cx = xc(y) + off; // Mitte des Talgrunds
     for (let i = 0; i < nx; i++) {
-      const x = i * c;
+      // örtliche Koordinaten: x = quer zum Tal (entlang der Brücke), y = entlang des Tals
+      const [x, y] = F.toLocal(i * c, j * c);
+      const cx = xc(y) + off; // Mitte des Talgrunds
       const d = x - cx;
       const run = d < 0 ? runL : runR;
       const a = Math.abs(d);
@@ -112,7 +134,7 @@ export function makeValley(v) {
   return {
     g, Z, zTop, zFloor, zw: riverOn ? zw : null, zBed: riverOn ? zBed : null,
     river: riverOn ? { width: v.riverWidth, center: (y) => xc(y) + off } : null,
-    center: xc, off, fHalf, L, D,
+    center: xc, off, fHalf, L, D, F,
   };
 }
 
@@ -122,41 +144,60 @@ export function surfaceAt(V, i, j) {
   return V.zw != null ? Math.max(z, V.zw) : z;
 }
 
-/**
- * Untere Hüllkurve unter der Brücke: P[i] = tiefster Punkt der Oberfläche im Streifen
- * y0 … y1 an der Stelle x = i · c. Dort muss eine Stütze mindestens hinunter reichen.
- */
-export function envelope(V, y0, y1) {
+/** Oberfläche (mit Wasser) an einer beliebigen Stelle im Block, bilinear; außerhalb null. */
+export function sampleSurface(V, x, y) {
   const { g } = V;
-  const j0 = Math.max(0, Math.floor(y0 / g.c)), j1 = Math.min(g.ny - 1, Math.ceil(y1 / g.c));
-  const P = new Float32Array(g.nx);
-  for (let i = 0; i < g.nx; i++) {
+  if (x < 0 || y < 0 || x > (g.nx - 1) * g.c || y > (g.ny - 1) * g.c) return null;
+  const u = Math.min(g.nx - 1.000001, x / g.c), w = Math.min(g.ny - 1.000001, y / g.c);
+  const i = Math.floor(u), j = Math.floor(w), fu = u - i, fw = w - j;
+  const z = (ii, jj) => surfaceAt(V, ii, jj);
+  return (z(i, j) * (1 - fu) + z(i + 1, j) * fu) * (1 - fw) + (z(i, j + 1) * (1 - fu) + z(i + 1, j + 1) * fu) * fw;
+}
+
+/**
+ * Untere Hüllkurve unter der Brücke (örtliche Koordinaten): P = tiefster Punkt der
+ * Oberfläche im Streifen v0 … v1 an der Stelle u. Dort muss eine Stütze mindestens hinunter reichen.
+ */
+export function envelope(V, v0, v1) {
+  const F = V.F, c = V.g.c;
+  const u0 = Math.floor(F.uMinB / c) * c, n = Math.ceil((F.uMaxB - u0) / c) + 1;
+  const P = new Float32Array(n);
+  const nv = Math.max(2, Math.ceil((v1 - v0) / (c * 0.8)) + 1);
+  for (let i = 0; i < n; i++) {
+    const u = u0 + i * c;
     let m = Infinity;
-    for (let j = j0; j <= j1; j++) m = Math.min(m, surfaceAt(V, i, j));
-    P[i] = m;
+    for (let k = 0; k < nv; k++) {
+      const vv = v0 + ((v1 - v0) * k) / (nv - 1);
+      const [x, y] = F.toBlock(u, vv);
+      const z = sampleSurface(V, x, y);
+      if (z != null && z < m) m = z;
+    }
+    P[i] = Number.isFinite(m) ? m : V.zTop;
   }
-  let iMin = 0;
-  for (let i = 1; i < g.nx; i++) if (P[i] < P[iMin]) iMin = i;
-  const at = (x) => {
-    const u = Math.min(g.nx - 1.000001, Math.max(0, x / g.c));
-    const i = Math.floor(u), f = u - i;
+  // nur der Abschnitt, auf dem die Brücke liegen darf, zählt für Talgrund und Kanten
+  const iA = Math.max(0, Math.round((F.uMin - u0) / c)), iB = Math.min(n - 1, Math.round((F.uMax - u0) / c));
+  let iMin = iA;
+  for (let i = iA; i <= iB; i++) if (P[i] < P[iMin]) iMin = i;
+  const at = (u) => {
+    const q = Math.min(n - 1.000001, Math.max(0, (u - u0) / c));
+    const i = Math.floor(q), f = q - i;
     return P[i] * (1 - f) + P[i + 1] * f;
   };
-  // Talkanten: von der tiefsten Stelle nach außen, bis die Oberfläche fast die Hochfläche erreicht
   const edge = V.zTop - 0.8;
   let iL = iMin, iR = iMin;
   while (iL > 0 && P[iL] < edge) iL--;
-  while (iR < g.nx - 1 && P[iR] < edge) iR++;
+  while (iR < n - 1 && P[iR] < edge) iR++;
   /** innerste Stellen links/rechts der Talmitte, an denen die Oberfläche die Höhe z erreicht */
   const sides = (z) => {
     let a = iMin, b = iMin;
     while (a > 0 && P[a] < z) a--;
-    while (b < g.nx - 1 && P[b] < z) b++;
-    const xa = a * g.c + (P[a] >= z && a < iMin && P[a + 1] < z ? ((P[a] - z) / (P[a] - P[a + 1])) * g.c : 0);
-    const xb = b * g.c - (P[b] >= z && b > iMin && P[b - 1] < z ? ((P[b] - z) / (P[b] - P[b - 1])) * g.c : 0);
-    return [xa, xb];
+    while (b < n - 1 && P[b] < z) b++;
+    let ua = u0 + a * c, ub = u0 + b * c;
+    if (a < iMin && P[a] >= z && P[a + 1] < z) ua = u0 + (a + (P[a] - z) / (P[a] - P[a + 1])) * c;
+    if (b > iMin && P[b] >= z && P[b - 1] < z) ub = u0 + (b - (P[b] - z) / (P[b] - P[b - 1])) * c;
+    return [ua, ub];
   };
-  return { P, at, xMin: iMin * g.c, zMin: P[iMin], xL: iL * g.c, xR: iR * g.c, sides, c: g.c };
+  return { P, at, xMin: u0 + iMin * c, zMin: P[iMin], xL: u0 + iL * c, xR: u0 + iR * c, sides, c, u0 };
 }
 
 /**

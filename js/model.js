@@ -9,7 +9,7 @@ import { ZU } from './lib/geo.js';
 import { textStraight, hasFont } from './lib/text.js';
 import { BED, EXCLUDE, layerFilaments, swapEstimate, towerEstimate, flushMatrix } from './lib/checks.js';
 import { normalize, TYPES, VERSION, defaultCharge, realSpan } from './params.js';
-import { makeValley, envelope, heightSolid } from './terrain.js';
+import { makeValley, makeFrame, envelope, heightSolid, cellFor } from './terrain.js';
 import { buildBridge, boxC } from './bridges.js';
 
 // ---------------------------------------------------------------------------
@@ -20,6 +20,12 @@ function placeXZ(cs, w, yFront) {
   const m = G.track(cs.extrude(w));
   const mat = [1, 0, 0, 0, 0, 0, 1 / ZU, 0, 0, -1, 0, 0, 0, yFront + w, 0, 1];
   return G.track(m.transform(mat));
+}
+
+/** Körper aus örtlichen Koordinaten (u, v) in den Block drehen (Drehung um die Blockmitte). */
+function toBlock3(m, F) {
+  if (!F.deg) return m;
+  return G.track(G.track(G.track(m.translate([-F.cx, -F.cy, 0])).rotate([0, 0, F.deg])).translate([F.cx, F.cy, 0]));
 }
 
 /** Untere Hüllkurve einer Ansicht: tiefster Punkt je x-Streifen (dx). */
@@ -158,7 +164,8 @@ export function buildModel(pIn, progress = () => {}) {
   const yc = D / 2;
 
   progress('Tal', 0.05);
-  const V = makeValley(v);
+  const F = makeFrame(p);
+  const V = makeValley(v, F, cellFor(q.detail));
   const seat = q.seat;
   const E = envelope(V, yc - W / 2 - seat - 0.5, yc + W / 2 + seat + 0.5);
 
@@ -176,7 +183,7 @@ export function buildModel(pIn, progress = () => {}) {
   const cutCS = G.poly2([[...pts, [pts[pts.length - 1][0], top], [pts[0][0], top]]], 'Positive');
   // Spiel zur Seite und nach unten, dann um das Spiel anheben: waagerechte Auflager tragen genau
   const cutOff = G.translate2(G.offset2(cutCS, seat, 'Miter'), 0, seat);
-  const cut = placeXZ(cutOff, W + 2 * seat, yc - W / 2 - seat);
+  const cut = toBlock3(placeXZ(cutOff, W + 2 * seat, yc - W / 2 - seat), F);
 
   // ---- Gelände
   progress('Gelände', 0.45);
@@ -185,8 +192,8 @@ export function buildModel(pIn, progress = () => {}) {
   if (V.zw != null) {
     const rr = V.river, half = rr.width / 2 + 1.6;
     const left = [], right = [];
-    for (let y = -1; y <= D + 1; y += 1) { left.push([rr.center(y) - half, y]); right.push([rr.center(y) + half, y]); }
-    const band = G.inter2(G.poly2([[...left, ...right.reverse()]]), G.rect2(L, D, L / 2, D / 2));
+    for (let y = F.vMin - 2; y <= F.vMax + 2; y += 1) { left.push(F.toBlock(rr.center(y) - half, y)); right.push(F.toBlock(rr.center(y) + half, y)); }
+    const band = G.inter2(G.poly2([[...left, ...right.reverse()]], 'NonZero'), G.rect2(L, D, L / 2, D / 2));
     water = G.diff3(G.slab(band, V.zBed, V.zw), terrain);
   }
   terrain = G.diff3(terrain, cut);
@@ -206,14 +213,14 @@ export function buildModel(pIn, progress = () => {}) {
   const assembled = [];
   const printItems = [];
   if (B.mode === 'massiv') {
-    assembled.push({ key: 'bridge', name: 'Brücke', slot: sb, mesh: placeXZ(B.elev, W, yc - W / 2) });
+    assembled.push({ key: 'bridge', name: 'Brücke', slot: sb, mesh: toBlock3(placeXZ(B.elev, W, yc - W / 2), F) });
     const pm = G.slab(B.elev, 0, W);
     printItems.push({ key: 'bridge', name: 'Brücke (liegend)', count: 1, mesh: pm });
   } else {
     const K = B.kit;
     const t = K.t;
-    assembled.push({ key: 'elevA', name: 'Ansicht vorne', slot: sb, mesh: placeXZ(B.elev, t, yc - W / 2) });
-    assembled.push({ key: 'elevB', name: 'Ansicht hinten', slot: sb, mesh: placeXZ(B.elev, t, yc + W / 2 - t) });
+    assembled.push({ key: 'elevA', name: 'Ansicht vorne', slot: sb, mesh: toBlock3(placeXZ(B.elev, t, yc - W / 2), F) });
+    assembled.push({ key: 'elevB', name: 'Ansicht hinten', slot: sb, mesh: toBlock3(placeXZ(B.elev, t, yc + W / 2 - t), F) });
     const pe = G.slab(B.elev, 0, t);
     printItems.push({ key: 'elev', name: 'Ansicht', count: 2, mesh: pe });
     // Fahrbahnplatte mit Zapfen
@@ -226,7 +233,7 @@ export function buildModel(pIn, progress = () => {}) {
     }
     const deckCS = G.poly2(deckC, 'NonZero');
     const zd1 = V.zTop - K.lip - K.cl, zd0 = zd1 - K.td;
-    assembled.push({ key: 'deck', name: 'Fahrbahnplatte', slot: sb, mesh: G.translate3(G.slab(deckCS, zd0, zd1), 0, yc, 0) });
+    assembled.push({ key: 'deck', name: 'Fahrbahnplatte', slot: sb, mesh: toBlock3(G.translate3(G.slab(deckCS, zd0, zd1), 0, yc, 0), F) });
     printItems.push({ key: 'deck', name: 'Fahrbahnplatte', count: 1, mesh: G.slab(deckCS, 0, K.td) });
     // Querriegel
     if (B.beams.length) {
@@ -235,7 +242,7 @@ export function buildModel(pIn, progress = () => {}) {
       printItems.push({ key: 'beam', name: 'Querriegel', count: B.beams.length, mesh: G.slab(qCS, 0, K.qT) });
       const qA = G.rotate2(qCS, 90); // Länge quer zur Brücke
       const parts = B.beams.map((bm) => G.translate3(G.slab(qA, bm.z - K.qT / 2, bm.z + K.qT / 2), bm.x, yc, 0));
-      assembled.push({ key: 'beams', name: 'Querriegel', slot: sb, mesh: G.compose3(parts) });
+      assembled.push({ key: 'beams', name: 'Querriegel', slot: sb, mesh: toBlock3(G.compose3(parts), F) });
     }
   }
 
@@ -307,7 +314,7 @@ export function buildModel(pIn, progress = () => {}) {
     span, realSpan: real.meters, realNote: real.note, scale: p.scale,
     bridgeLength: B.x1 - B.x0, x0: B.x0, x1: B.x1, xL: E.xL, xR: E.xR, gap: E.xR - E.xL,
     valley: { length: L, depth: D, height: V.zTop, floor: V.zFloor, water: V.zw },
-    info: B.info, charge, beams: B.beams ? B.beams.length : 0, tabs: B.tabs ? B.tabs.length : 0,
+    info: B.info, charge, rotate: F.deg, hMax: F.hMax, beams: B.beams ? B.beams.length : 0, tabs: B.tabs ? B.tabs.length : 0,
     parts: printItems.map((it) => ({ name: it.name, count: it.count, size: [it.w, it.h, it.z].map((s) => Math.round(s * 10) / 10) })),
     volValley: vol(valleyParts), volBridge: vol(printItems), seconds: 0, fit, thin,
   };

@@ -4,7 +4,7 @@
 // bausatz: zwei gleiche Ansichten (Plattendicke), dazwischen Fahrbahnplatte und Querriegel,
 //   verbunden über Zapfen in Schlitzen. Alle Teile liegen flach auf dem Druckbett.
 import * as G from './lib/geo.js';
-import { TYPES } from './params.js';
+import { TYPES, BEARING } from './params.js';
 
 const r02 = (v) => Math.round(v / 0.2) * 0.2;
 
@@ -83,7 +83,9 @@ export function buildBridge(p, V, E) {
   const xL = E.xL, xR = E.xR, gap = xR - xL;
   const zmin = E.zMin - 20;
   const L = V.L;
-  const ctx = { p, V, E, zTop, xL, xR, gap, zmin, L, warnings, info };
+  // Bereich entlang der Brückenachse, in dem die Brücke liegen darf (auch bei gedrehtem Tal)
+  const uMin = V.F.uMin, uMax = V.F.uMax;
+  const ctx = { p, V, E, zTop, xL, xR, gap, zmin, L, uMin, uMax, warnings, info };
   if (gap < 10) warnings.push('Das Tal ist an der Brücke sehr schmal.');
   const res = mode === 'massiv' ? MASSIV[type](ctx) : bausatz(type, ctx);
   res.mode = mode;
@@ -92,7 +94,8 @@ export function buildBridge(p, V, E) {
   res.info = info;
   res.zTop = zTop;
   // Überstand über das Modell begrenzen
-  if (res.x0 < 1 || res.x1 > L - 1) warnings.push('Die Brücke reicht bis an den Rand des Tals – Modell breiter oder Brücke kürzer wählen.');
+  if (res.x0 < uMin - 0.01 || res.x1 > uMax + 0.01) warnings.push('Die Brücke reicht über den Rand des Modells – Modell größer oder Tal schmaler wählen.');
+  else if (xL - res.x0 < BEARING - 0.5 || res.x1 - xR < BEARING - 0.5) warnings.push('Die Auflager auf den Hochflächen sind kürzer als 10 mm – Modell größer oder Tal schmaler wählen.');
   return res;
 }
 
@@ -118,8 +121,7 @@ function finishMassiv(ctx, x0, x1, hd, openings) {
 }
 
 function ends(ctx) {
-  const e = ctx.p.bridge.bearing;
-  return [Math.max(1.5, ctx.xL - e), Math.min(ctx.L - 1.5, ctx.xR + e)];
+  return [Math.max(ctx.uMin, ctx.xL - BEARING), Math.min(ctx.uMax, ctx.xR + BEARING)];
 }
 
 const MASSIV = {
@@ -362,17 +364,17 @@ const KIT = {
   },
 
   haenge(ctx, K, M, beams) {
-    const { p, zTop, xL, xR, L, info, warnings } = ctx;
+    const { p, zTop, xL, xR, uMin, uMax, info, warnings } = ctx;
     const o = p.bridge.haenge;
     const tw = Math.max(5, K.qTab + 2 * K.cl + 2.4);
     const xT1 = xL - tw / 2 - 1.5, xT2 = xR + tw / 2 + 1.5;
     const Lm = xT2 - xT1, f = Lm / o.sag;
     const zLow = zTop + 2.5, zSad = zLow + f, zTw = zSad + 2.6;
-    const avail = Math.min(xT1 - 8.5, L - 8.5 - xT2);
+    const avail = Math.min(xT1 - 7 - uMin, uMax - 7 - xT2);
     let Lb = Lm * o.side;
     if (Lb > avail) {
-      if (avail < 0.6 * Lb) warnings.push(`Die Seitenfelder sind auf ${Math.round(Math.max(6, avail))} mm gekürzt – für längere Seitenfelder das Modell breiter oder das Tal schmaler wählen.`);
-      Lb = Math.max(6, avail);
+      if (avail < 0.6 * Lb) warnings.push(`Die Seitenfelder sind auf ${Math.round(Math.max(2, avail))} mm gekürzt – für längere Seitenfelder das Modell breiter oder das Tal schmaler wählen.`);
+      Lb = Math.max(2, avail);
     }
     const x0 = xT1 - Lb - 7, x1 = xT2 + Lb + 7;
     // Ankerblöcke
@@ -404,17 +406,17 @@ const KIT = {
   },
 
   schraegseil(ctx, K, M, beams) {
-    const { p, zTop, xL, xR, L, info, warnings } = ctx;
+    const { p, zTop, xL, xR, uMin, uMax, info, warnings } = ctx;
     const o = p.bridge.schraegseil;
     const tw = Math.max(5, K.qTab + 2 * K.cl + 2.4);
     const xT1 = xL - tw / 2 - 1.5, xT2 = xR + tw / 2 + 1.5;
     const Lm = xT2 - xT1, Hp = Math.max(12, Lm * o.pylon);
     const zP = zTop + Hp;
-    const avail = Math.min(xT1 - 7, L - 7 - xT2);
+    const avail = Math.min(xT1 - 5 - uMin, uMax - 5 - xT2);
     let Lb = Lm * o.side;
     if (Lb > avail) {
-      if (avail < 0.6 * Lb) warnings.push(`Die Seitenfelder sind auf ${Math.round(Math.max(6, avail))} mm gekürzt – für längere Seitenfelder das Modell breiter oder das Tal schmaler wählen.`);
-      Lb = Math.max(6, avail);
+      if (avail < 0.6 * Lb) warnings.push(`Die Seitenfelder sind auf ${Math.round(Math.max(2, avail))} mm gekürzt – für längere Seitenfelder das Modell breiter oder das Tal schmaler wählen.`);
+      Lb = Math.max(2, avail);
     }
     const x0 = xT1 - Lb - 5, x1 = xT2 + Lb + 5;
     M.push(boxC(x0, zTop - K.hg, x0 + 6, zTop + 2.5));

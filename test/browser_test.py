@@ -12,6 +12,9 @@ TYPES = sys.argv[1:] or ['bogen', 'balken', 'viadukt', 'fachwerk', 'stabbogen', 
 
 class H(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a): pass
+    def handle(self):
+        try: super().handle()
+        except (BrokenPipeError, ConnectionResetError): pass
 
 def serve():
     handler = functools.partial(H, directory=ROOT)
@@ -54,10 +57,10 @@ def main():
         page.evaluate("localStorage.clear()")
         page.reload()
         wait_built(page)
-        page.evaluate("document.querySelector('#st4').open = true")
+        page.evaluate("document.querySelector('#st5').open = true")
         page.fill('#uLine1', 'Anna & Ben')
         page.dispatch_event('#uLine1', 'change')
-        page.evaluate("document.querySelector('#st4').open = false")
+        page.evaluate("document.querySelector('#st5').open = false")
         for t in TYPES:
             page.evaluate("window.__bg.built = null")
             page.click(f'#bType button[data-v="{t}"]')

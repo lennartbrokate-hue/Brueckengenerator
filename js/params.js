@@ -2,7 +2,13 @@
 // Alle Maße in Millimetern am Modell. X = Brückenachse (links → rechts), Y = Talrichtung
 // (vorne → hinten), Z = Höhe über dem Druckbett.
 
-export const VERSION = '1.0';
+export const VERSION = '1.1';
+
+/** Auflager auf den Hochflächen je Seite (fest) */
+export const BEARING = 10;
+/** Drehung von Tal und Brücke im Block, wenn eingeschaltet */
+export const ROT_DEG = 30;
+const MARGIN = 1.5;
 
 /** Brückentypen: massiv = ein Teil, liegend gedruckt; bausatz = zwei Ansichten + Fahrbahn + Querriegel. */
 export const TYPES = {
@@ -45,11 +51,11 @@ export const DEFAULTS = {
     seed: 7,
     river: true,
     riverWidth: 7,
+    rotate: false, // Tal und Brücke gemeinsam um 30° drehen
   },
   bridge: {
     type: 'bogen',
     width: 22, // Brückenbreite (Y)
-    bearing: 10, // Auflager auf den Hochflächen je Seite
     balken: { maxField: 40, pier: 4.5, haunch: true },
     viadukt: { maxArch: 30, tiers: 'auto' },
     bogen: { rise: 5, spacing: 9 }, // Pfeil 1 : rise
@@ -64,6 +70,7 @@ export const DEFAULTS = {
     member: 1.2, // Mindeststärke von Seilen, Hängern, Streben
     fit: 0.2, // Spiel je Seite der Steckverbindungen
     seat: 0.3, // Spiel je Seite zwischen Brücke und Tal
+    detail: 'auto', // Raster des Tals: auto, hoch (0,5 mm), mittel (0,7 mm)
   },
   under: { line1: '', line2: '', maker: '3D-Druckservice Rostock', charge: '' },
   scale: 2000, // nur für die Angabe der echten Spannweite
@@ -96,6 +103,7 @@ export function normalize(pIn) {
   v.length = clamp(Math.round(num(v.length, 200)), 100, 240);
   v.depth = clamp(Math.round(num(v.depth, 70)), 30, 160);
   v.height = r02(clamp(num(v.height, 70), 25, 160));
+  v.rotate = !!v.rotate;
   v.topWidth = clamp(num(v.topWidth, 130), 30, v.length - 24);
   v.valleyDepth = clamp(num(v.valleyDepth, 52), 8, v.height - 6);
   if (!FORMS[v.form]) v.form = 'v';
@@ -110,7 +118,7 @@ export function normalize(pIn) {
   const b = p.bridge;
   if (!TYPES[b.type]) b.type = 'bogen';
   b.width = r02(clamp(num(b.width, 22), 12, Math.min(60, v.depth - 8)));
-  b.bearing = clamp(num(b.bearing, 10), 5, 25);
+  delete b.bearing; // seit 1.1 fest (BEARING)
   b.balken.maxField = clamp(num(b.balken.maxField, 40), 15, 200);
   b.balken.pier = clamp(num(b.balken.pier, 4.5), 2.4, 12);
   b.balken.haunch = !!b.balken.haunch;
@@ -137,6 +145,10 @@ export function normalize(pIn) {
   q.member = clamp(num(q.member, 1.2), 0.8, 3);
   q.fit = clamp(num(q.fit, 0.2), 0.05, 0.5);
   q.seat = clamp(num(q.seat, 0.3), 0.1, 0.8);
+  if (!['auto', 'hoch', 'mittel'].includes(q.detail)) q.detail = 'auto';
+  // Talbreite so begrenzen, dass die Brücke samt Auflagern im Block bleibt (auch gedreht)
+  v.topWidth = Math.max(30, Math.min(v.topWidth, limits(p).maxTop));
+  v.floorWidth = clamp(v.floorWidth, 4, Math.max(4, v.topWidth - 12));
 
   p.scale = clamp(Math.round(num(p.scale, 2000)), 50, 50000);
   p.name = String(p.name || 'Brücke').slice(0, 60);
@@ -177,4 +189,29 @@ export function safeName(s) {
   s = s.replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, gross ? 'SS' : 'ss')
     .replace(/Ä/g, gross ? 'AE' : 'Ae').replace(/Ö/g, gross ? 'OE' : 'Oe').replace(/Ü/g, gross ? 'UE' : 'Ue');
   return s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '') || 'Bruecke';
+}
+
+/**
+ * Grenzen für die Lage der Brücke im Block. Die Brückenachse läuft durch die Blockmitte,
+ * bei eingeschalteter Drehung um ROT_DEG gegen die Blockkanten gedreht. hMax = halbe
+ * Länge, die die Brücke (mit Breite und Spiel) höchstens haben darf, ohne über den Rand
+ * zu ragen; maxTop = größte Talbreite an der Kante, bei der die Auflager noch passen;
+ * needDepth/needLength = Blockmaße, die eine Talbreite topWidth braucht.
+ */
+export function limits(p, topWidth = p.valley.topWidth) {
+  const v = p.valley;
+  const th = v.rotate ? (ROT_DEG * Math.PI) / 180 : 0;
+  const c = Math.cos(th), s = Math.sin(th);
+  const w = p.bridge.width / 2 + p.print.seat;
+  const hx = (v.length / 2 - MARGIN - w * s) / c;
+  const hy = s > 1e-9 ? (v.depth / 2 - MARGIN - w * c) / s : Infinity;
+  const hMax = Math.max(10, Math.min(hx, hy));
+  // Platz hinter der Talkante je Seite: Auflager; bei Hänge- und Schrägseilbrücke Pylon,
+  // kürzestes Seitenfeld (6 mm) und Ankerblock
+  const extra = { haenge: 19, schraegseil: 17 }[p.bridge.type] || BEARING + 2;
+  const maxTop = Math.min(v.length - 24, 2 * (hMax - extra));
+  const h = topWidth / 2 + extra;
+  const needDepth = s > 1e-9 ? Math.ceil(2 * (h * s + w * c + MARGIN)) : Math.ceil(2 * (w + MARGIN)) + 8;
+  const needLength = Math.ceil(2 * (h * c + w * s + MARGIN));
+  return { th, deg: v.rotate ? ROT_DEG : 0, hMax, maxTop, needDepth, needLength };
 }
