@@ -9,6 +9,23 @@ Wünsche und offene Punkte. Neue Wünsche aus dem Chat hier und im Wissensspeich
 - Auflagerlänge fest 10 mm (nicht mehr einstellbar).
 - Seite fürs Handy optimiert.
 
+## Wünsche von Lennart (16.12.2026)
+
+- Die Umgebung etwas lebendiger machen.
+- Zur Brücke hin eine Straße.
+- Gern weitere Ideen, die gut druckbar sind.
+
+**Vorschläge dazu (Claude, 16.12.2026 – noch nicht entschieden),** geprüft gegen die Konstruktionsregeln (keine Stützen, höchstens 45° Überhang, nichts unter 0,5 mm, Farbwechsel je ca. 80 s):
+
+- **Straße zur Brücke:** Trasse von beiden Brückenenden bis zur Modellkante, eben in die Hochfläche geschnitten (gedreht in Brückenrichtung). Eigene Farbe nur in den obersten 0,6 mm (wenige Wechsel) oder Talfarbe; Mittellinie eingeprägt (0,8 mm). Eisenbahn-Variante: zwei erhabene Schienen.
+- **Wiese oben, Fels unten:** eine waagerechte Farbgrenze knapp unter der Hochfläche – nur ein Farbwechsel.
+- **Nadelbäume als Kegel** auf den Hochflächen und an flachen Hängen: ohne Stützen druckbar, Spitze mind. 0,6 mm; grün wie die Wiese = keine zusätzlichen Wechsel. Kugelförmige Laubbäume gehen nicht (Überhang), höchstens Halbkugel-Büsche.
+- **Felsbänder** in den Hängen (waagerechte Stufen) – nur Form, keine Farbe.
+- **Findlinge** im Talgrund, **Wanderweg** am Fluss eingeprägt – Talfarbe.
+- **Kleine Häuser** an der Straße: senkrechte Wände, Satteldach 45°, kein Dachüberstand, allgemeine Formen.
+- **Geländer:** Bausatz als niedrige Kante auf der Fahrbahnplatte, massive Brücken mit zwei flachen Leisten zum Ankleben.
+- Nicht empfohlen: Laternen, Fahrzeuge (zu fein bzw. Spielzeug-Eindruck), Wasserfall in Wasserfarbe am Hang (Wechsel in jeder Schicht).
+
 ## Offen (Stand 16.12.2026)
 
 1. **Probedruck und Bambu Studio:** Projektdatei öffnen, beide Platten slicen; ein massives Modell (z. B. Bogenbrücke) und einen Bausatz (z. B. Hängebrücke) drucken, gern auch gedreht. Seite auf einem echten Handy (iPhone/Safari, Android/Chrome) ausprobieren. Prüfen: Sitz der Brücke in den Taschen (Spiel 0,3 mm), Zapfen in den Schlitzen (Spiel 0,2 mm), Stabilität der 1,2-mm-Seile und -Hänger, Lesbarkeit der Unterseite. Danach Spiele, Mindeststärken und die Formel für Material und Druckzeit anpassen.
