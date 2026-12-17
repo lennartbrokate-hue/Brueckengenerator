@@ -246,3 +246,105 @@ export function heightSolid(Z, g, i0, j0, i1, j1, zBot = 0) {
   if (st !== 'NoError') throw new Error('Geländenetz ungültig: ' + st);
   return m;
 }
+
+// ---------------------------------------------------------------------------
+// Umgebung (seit 1.2): Straße zur Brücke, Nadelbäume
+// ---------------------------------------------------------------------------
+const smooth = (t) => t * t * (3 - 2 * t);
+
+/**
+ * Straße: Raster im Straßenstreifen (örtlich |v − yc| ≤ halbe Breite + 1,5 mm) auf zRoad
+ * einebnen, außerhalb der Brücke (u ≤ uLeft bzw. u ≥ uRight). Daneben 2,5 mm Böschung,
+ * die weich ins Gelände übergeht. Das Raster bleibt eine Höhenfläche – keine Überhänge.
+ */
+export function flattenRoad(V, uLeft, uRight, yc, halfW, zRoad) {
+  const { g, Z, F } = V;
+  const w1 = halfW + 1.5, w2 = w1 + 2.5;
+  for (let j = 0; j < g.ny; j++) {
+    for (let i = 0; i < g.nx; i++) {
+      const [u, vv] = F.toLocal(i * g.c, j * g.c);
+      if (u > uLeft && u < uRight) continue;
+      const dv = Math.abs(vv - yc);
+      if (dv >= w2) continue;
+      // am Brückenende nicht in die Tasche hinein auslaufen: Übergang nur nach außen
+      const k = j * g.nx + i;
+      if (dv <= w1) Z[k] = zRoad;
+      else Z[k] = zRoad + (Z[k] - zRoad) * smooth((dv - w1) / (w2 - w1));
+    }
+  }
+}
+
+/** Höhe des Rasters (ohne Wasser) an einer Stelle im Block, bilinear. */
+function groundAt(V, x, y) {
+  const { g, Z } = V;
+  const u = Math.min(g.nx - 1.000001, Math.max(0, x / g.c)), w = Math.min(g.ny - 1.000001, Math.max(0, y / g.c));
+  const i = Math.floor(u), j = Math.floor(w), fu = u - i, fw = w - j;
+  const z = (ii, jj) => Z[jj * g.nx + ii];
+  return (z(i, j) * (1 - fu) + z(i + 1, j) * fu) * (1 - fw) + (z(i, j + 1) * (1 - fu) + z(i + 1, j + 1) * fu) * fw;
+}
+
+/**
+ * Nadelbäume verteilen. Nur wo der Boden über zMin liegt (Wiese), flach genug ist und weder
+ * Brücke noch Straße stört (örtlicher Streifen |v − yc| < keep). Gruppen entstehen über ein
+ * grobes Rauschen. Rückgabe: [{x, y, z0, r, h}] in Block-Koordinaten, z0 = Fußpunkt (mm).
+ */
+export function placeTrees(V, opts) {
+  const { L, D, F } = V;
+  const { seed, density, zMin, yc, keep } = opts;
+  const R = rng(seed * 13 + 5);
+  const cluster = valueNoise(seed * 13 + 6, 16);
+  const per = { wenig: 220, mittel: 110, viel: 60 }[density] || 110; // mm² je Baum (im Mittel)
+  const trees = [];
+  const target = Math.round((L * D) / per);
+  const edge = 3;
+  for (let attempt = 0; attempt < target * 30 && trees.length < target * 2; attempt++) {
+    const x = edge + R() * (L - 2 * edge), y = edge + R() * (D - 2 * edge);
+    const r = 1.7 + R() * 1.0;
+    const h = r * (2.7 + R() * 0.8);
+    const accept = R();
+    if (x < edge + r || x > L - edge - r || y < edge + r || y > D - edge - r) continue;
+    const [, vv] = F.toLocal(x, y);
+    if (keep > 0 && Math.abs(vv - yc) < keep + r) continue;
+    // Boden unter dem Baum: tiefster und höchster Punkt am Fuß
+    let lo = Infinity, hi = -Infinity;
+    for (let k = 0; k < 7; k++) {
+      const a = (k / 6) * 2 * Math.PI;
+      const z = k === 6 ? groundAt(V, x, y) : groundAt(V, x + r * Math.cos(a), y + r * Math.sin(a));
+      lo = Math.min(lo, z); hi = Math.max(hi, z);
+    }
+    if (lo < zMin || hi - lo > 1.0 * r) continue;
+    if (accept > Math.min(1, Math.max(0.04, 0.45 + 0.9 * cluster(x, y)))) continue;
+    if (trees.some((t) => Math.hypot(t.x - x, t.y - y) < t.r + r + 0.4)) continue;
+    trees.push({ x, y, z0: Math.floor((lo - 0.4) / 0.2) * 0.2, r, h });
+    if (trees.length >= target) break;
+  }
+  return trees;
+}
+
+/**
+ * Umriss eines Nadelbaums (Radius, Höhe in mm) für eine Drehung um die Hochachse: drei Kegel
+ * übereinander, jeder Absatz springt mit 40° gegen die Senkrechte nach außen – also ohne
+ * Überhang über 45°. Spitze gekappt auf 0,6 mm Durchmesser.
+ */
+export function treeProfile(r, h) {
+  const k = [1, 0.78, 0.56], cut = 0.42;
+  const pts = [[0, 0], [r, 0]];
+  const st = 1.2; // Absatz: Höhe je mm nach außen (≈ 40° gegen die Senkrechte)
+  // Höhen der drei Stufen so wählen, dass die Spitze bei h liegt
+  const steps = [(k[1] - k[0] * cut) * r * st, (k[2] - k[1] * cut) * r * st];
+  const body = Math.max(1, h - steps[0] - steps[1]);
+  const th = [0.42, 0.32, 0.26].map((f) => f * body);
+  let z = 0;
+  for (let i = 0; i < 3; i++) {
+    z += th[i];
+    if (i < 2) {
+      pts.push([k[i] * r * cut, z]);
+      z += steps[i];
+      pts.push([k[i + 1] * r, z]);
+    } else {
+      pts.push([0.3, z]);
+      pts.push([0, z]);
+    }
+  }
+  return pts;
+}

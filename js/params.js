@@ -2,7 +2,7 @@
 // Alle Maße in Millimetern am Modell. X = Brückenachse (links → rechts), Y = Talrichtung
 // (vorne → hinten), Z = Höhe über dem Druckbett.
 
-export const VERSION = '1.1';
+export const VERSION = '1.2';
 
 /** Auflager auf den Hochflächen je Seite (fest) */
 export const BEARING = 10;
@@ -12,8 +12,8 @@ const MARGIN = 1.5;
 
 /** Brückentypen: massiv = ein Teil, liegend gedruckt; bausatz = zwei Ansichten + Fahrbahn + Querriegel. */
 export const TYPES = {
-  balken: { label: 'Balkenbrücke', short: 'Balken', mode: 'massiv', info: 'Durchlaufträger auf Pfeilern – je nach Talbreite ein oder mehrere Felder.' },
-  viadukt: { label: 'Steinbogen-Viadukt', short: 'Viadukt', mode: 'massiv', info: 'Rundbögen auf Pfeilern, bei tiefen Tälern in bis zu drei Etagen.' },
+  balken: { label: 'Balkenbrücke', short: 'Balken', mode: 'massiv', info: 'Durchlaufträger aus Beton auf Pfeilern – je nach Talbreite ein oder mehrere Felder, Kanten gerundet.' },
+  viadukt: { label: 'Steinbogen-Viadukt', short: 'Viadukt', mode: 'massiv', info: 'Rundbögen aus Naturstein auf Pfeilern, bei tiefen Tälern in bis zu drei Etagen – mit Keilsteinen, Quadern und Gesims.' },
   bogen: { label: 'Bogenbrücke', short: 'Bogen', mode: 'massiv', info: 'Ein großer Bogen von Hang zu Hang, die Fahrbahn liegt oben auf Ständern.' },
   fachwerk: { label: 'Fachwerkbrücke', short: 'Fachwerk', mode: 'bausatz', info: 'Zwei Fachwerkträger mit der Fahrbahn unten, oben durch Querriegel verbunden.' },
   stabbogen: { label: 'Stabbogenbrücke', short: 'Stabbogen', mode: 'bausatz', info: 'Bogen über der Fahrbahn, die an senkrechten Hängern hängt.' },
@@ -28,11 +28,26 @@ export const FORMS = {
   schlucht: 'Schlucht',
 };
 
+/** Farbvorlagen je Rolle: Tal (Fels), Wiese und Bäume, Wasser, Straße, Brücke – je höchstens 4 Farben. */
+const C = (color, label) => ({ color, label, kind: 'PLA' });
 export const PRESETS = {
-  natur: { label: 'Natur', colors: [['#8E9089', 'Grau'], ['#0086D6', 'Cyan'], ['#FFFFFF', 'Weiß']] },
-  klassisch: { label: 'Klassisch', colors: [['#FFFFFF', 'Weiß'], ['#0086D6', 'Cyan'], ['#C12E1F', 'Rot']] },
-  wald: { label: 'Wald', colors: [['#3F8E43', 'Grün'], ['#0086D6', 'Cyan'], ['#8E9089', 'Grau']] },
-  nacht: { label: 'Nacht', colors: [['#000000', 'Schwarz'], ['#0086D6', 'Cyan'], ['#E4BD68', 'Gold']] },
+  natur: { label: 'Natur', colors: { valley: C('#8E9089', 'Grau'), meadow: C('#3F8E43', 'Grün'), water: C('#0086D6', 'Cyan'), road: C('#8E9089', 'Grau'), bridge: C('#FFFFFF', 'Weiß') } },
+  klassisch: { label: 'Klassisch', colors: { valley: C('#FFFFFF', 'Weiß'), meadow: C('#3F8E43', 'Grün'), water: C('#0086D6', 'Cyan'), road: C('#FFFFFF', 'Weiß'), bridge: C('#C12E1F', 'Rot') } },
+  wald: { label: 'Wald', colors: { valley: C('#6F5034', 'Braun'), meadow: C('#3F8E43', 'Grün'), water: C('#0086D6', 'Cyan'), road: C('#6F5034', 'Braun'), bridge: C('#8E9089', 'Grau') } },
+  nacht: { label: 'Nacht', colors: { valley: C('#000000', 'Schwarz'), meadow: C('#000000', 'Schwarz'), water: C('#0086D6', 'Cyan'), road: C('#000000', 'Schwarz'), bridge: C('#E4BD68', 'Gold') } },
+};
+
+/** Rollen der Farben in der Reihenfolge, in der sie Filamente belegen (höchstens 4). */
+export const ROLE_KEYS = ['valley', 'meadow', 'water', 'bridge', 'road'];
+export const ROLE_LABELS = { valley: 'Tal', meadow: 'Wiese und Bäume', water: 'Wasser', road: 'Straße', bridge: 'Brücke' };
+
+/** Druckwerte – fest seit 1.2 (gewünscht von Lennart, 17.12.2026); nach dem Probedruck hier anpassen. */
+export const FIXED_PRINT = {
+  plate: 2.4, // Dicke der Ansichten (Bausatz)
+  deck: 2.0, // Dicke der Fahrbahnplatte (Bausatz)
+  member: 1.2, // Mindeststärke von Seilen, Hängern, Streben
+  fit: 0.2, // Spiel je Seite der Steckverbindungen
+  seat: 0.3, // Spiel je Seite zwischen Brücke und Tal
 };
 
 export const DEFAULTS = {
@@ -58,28 +73,26 @@ export const DEFAULTS = {
     width: 22, // Brückenbreite (Y)
     balken: { maxField: 40, pier: 4.5, haunch: true },
     viadukt: { maxArch: 30, tiers: 'auto' },
-    bogen: { rise: 5, spacing: 9 }, // Pfeil 1 : rise
+    bogen: { rise: 5, spacing: 9, surface: 'beton' }, // Pfeil 1 : rise; Oberfläche Stein oder Beton
     fachwerk: { pattern: 'warren', depth: 9 }, // Höhe 1 : depth
     stabbogen: { rise: 6, spacing: 8 },
     haenge: { sag: 10, side: 0.15, spacing: 7 },
     schraegseil: { layout: 'halbfaecher', pylon: 0.22, side: 0.18, spacing: 9 },
   },
-  print: {
-    plate: 2.4, // Dicke der Ansichten (Bausatz)
-    deck: 2.0, // Dicke der Fahrbahnplatte (Bausatz)
-    member: 1.2, // Mindeststärke von Seilen, Hängern, Streben
-    fit: 0.2, // Spiel je Seite der Steckverbindungen
-    seat: 0.3, // Spiel je Seite zwischen Brücke und Tal
-    detail: 'auto', // Raster des Tals: auto, hoch (0,5 mm), mittel (0,7 mm)
+  env: {
+    road: true, // Straße von beiden Brückenenden bis zur Modellkante
+    meadow: true, // Wiese oben, Fels unten (eine waagerechte Farbgrenze)
+    meadowDepth: 0.25, // Wiese reicht so weit (Anteil der Taltiefe) unter die Hochfläche
+    trees: true, // Nadelbäume
+    treeDensity: 'mittel', // wenig, mittel, viel
   },
-  under: { line1: '', line2: '', maker: '3D-Druckservice Rostock', charge: '' },
-  scale: 2000, // nur für die Angabe der echten Spannweite
-  filaments: [
-    { color: '#8E9089', label: 'Grau', kind: 'PLA' },
-    { color: '#0086D6', label: 'Cyan', kind: 'PLA' },
-    { color: '#FFFFFF', label: 'Weiß', kind: 'PLA' },
-  ],
-  slots: { valley: 1, water: 2, bridge: 3 },
+  print: { ...FIXED_PRINT, detail: 'auto' }, // detail: Raster des Tals, auto = Handy „mittel“
+  under: { front: '', line1: '', line2: '', maker: '3D-Druckservice Rostock', charge: '' },
+  colors: {
+    valley: C('#8E9089', 'Grau'), meadow: C('#3F8E43', 'Grün'), water: C('#0086D6', 'Cyan'),
+    road: C('#8E9089', 'Grau'), bridge: C('#FFFFFF', 'Weiß'),
+  },
+  // filaments und slots leitet normalize() aus colors ab
 };
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -138,25 +151,71 @@ export function normalize(pIn) {
   b.schraegseil.pylon = clamp(num(b.schraegseil.pylon, 0.22), 0.12, 0.4);
   b.schraegseil.side = clamp(num(b.schraegseil.side, 0.18), 0.05, 0.5);
   b.schraegseil.spacing = clamp(num(b.schraegseil.spacing, 9), 4, 25);
+  if (!['stein', 'beton'].includes(b.bogen.surface)) b.bogen.surface = 'beton';
 
-  const q = p.print;
-  q.plate = r02(clamp(num(q.plate, 2.4), 1.6, 4));
-  q.deck = r02(clamp(num(q.deck, 2.0), 1.6, 3.2));
-  q.member = clamp(num(q.member, 1.2), 0.8, 3);
-  q.fit = clamp(num(q.fit, 0.2), 0.05, 0.5);
-  q.seat = clamp(num(q.seat, 0.3), 0.1, 0.8);
-  if (!['auto', 'hoch', 'mittel'].includes(q.detail)) q.detail = 'auto';
+  const e = p.env;
+  e.road = !!e.road; e.meadow = !!e.meadow; e.trees = !!e.trees;
+  e.meadowDepth = clamp(num(e.meadowDepth, 0.25), 0.05, 0.8);
+  if (!['wenig', 'mittel', 'viel'].includes(e.treeDensity)) e.treeDensity = 'mittel';
+
+  // Druckwerte sind fest (seit 1.2); nur der Detailgrad des Tals bleibt (automatisch nach Gerät)
+  const detail = ['auto', 'hoch', 'mittel'].includes(p.print.detail) ? p.print.detail : 'auto';
+  p.print = { ...FIXED_PRINT, detail };
   // Talbreite so begrenzen, dass die Brücke samt Auflagern im Block bleibt (auch gedreht)
   v.topWidth = Math.max(30, Math.min(v.topWidth, limits(p).maxTop));
   v.floorWidth = clamp(v.floorWidth, 4, Math.max(4, v.topWidth - 12));
 
-  p.scale = clamp(Math.round(num(p.scale, 2000)), 50, 50000);
+  delete p.scale; // seit 1.2 ohne Maßstab
   p.name = String(p.name || 'Brücke').slice(0, 60);
-  for (const k of ['line1', 'line2', 'maker', 'charge']) p.under[k] = String(p.under[k] || '').slice(0, 60);
-  if (!Array.isArray(p.filaments) || !p.filaments.length) p.filaments = DEFAULTS.filaments.map((f) => ({ ...f }));
-  p.filaments = p.filaments.slice(0, 4).map((f) => ({ color: /^#[0-9a-f]{6}$/i.test(f.color) ? f.color.toUpperCase() : '#CCCCCC', label: String(f.label || ''), kind: f.kind || 'PLA' }));
-  for (const k of ['valley', 'water', 'bridge']) p.slots[k] = clamp(Math.round(num(p.slots[k], DEFAULTS.slots[k])), 1, p.filaments.length);
+  for (const k of ['front', 'line1', 'line2', 'maker', 'charge']) p.under[k] = String(p.under[k] || '').slice(0, 60);
+  deriveFilaments(p, pIn);
   return p;
+}
+
+const hexOk = (c) => /^#[0-9a-f]{6}$/i.test(c || '');
+const rgb = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+
+/** Welche Farbrollen im Modell vorkommen. */
+export function activeRoles(p) {
+  return ROLE_KEYS.filter((r) => r === 'valley' || r === 'bridge' || (r === 'meadow' && p.env.meadow) || (r === 'water' && p.valley.river) || (r === 'road' && p.env.road));
+}
+
+/**
+ * Filamente und Slots aus den Farben je Rolle ableiten: gleiche Farbe = gleiches Filament,
+ * höchstens 4 (AMS). Eine fünfte Farbe übernimmt die ähnlichste vorhandene (Hinweis colorNote).
+ * Ältere Einstellungen (bis 1.1) hatten nur filaments + slots für Tal, Wasser und Brücke.
+ */
+function deriveFilaments(p, pIn) {
+  const old = pIn && !pIn.colors && Array.isArray(pIn.filaments) && pIn.slots;
+  if (old) {
+    for (const r of ['valley', 'water', 'bridge']) {
+      const f = pIn.filaments[(pIn.slots[r] || 1) - 1];
+      if (f && hexOk(f.color)) p.colors[r] = { color: f.color.toUpperCase(), label: String(f.label || ''), kind: f.kind || 'PLA' };
+    }
+    p.colors.road = { ...p.colors.valley };
+  }
+  for (const r of ROLE_KEYS) {
+    const c = p.colors[r] || DEFAULTS.colors[r];
+    p.colors[r] = { color: hexOk(c.color) ? c.color.toUpperCase() : DEFAULTS.colors[r].color, label: String(c.label || '').slice(0, 30), kind: c.kind || 'PLA' };
+  }
+  const fil = [], slots = {}, merged = [];
+  for (const r of activeRoles(p)) {
+    const c = p.colors[r];
+    let i = fil.findIndex((f) => f.color === c.color && f.kind === c.kind);
+    if (i < 0 && fil.length < 4) { fil.push({ ...c }); i = fil.length - 1; }
+    if (i < 0) {
+      const a = rgb(c.color);
+      let best = 0, bd = Infinity;
+      fil.forEach((f, k) => { const b = rgb(f.color); const d = (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2; if (d < bd) { bd = d; best = k; } });
+      i = best;
+      merged.push(`${ROLE_LABELS[r]} in ${fil[i].label || fil[i].color}`);
+    }
+    slots[r] = i + 1;
+  }
+  for (const r of ROLE_KEYS) if (!slots[r]) slots[r] = r === 'road' && slots.meadow ? slots.meadow : slots.valley;
+  p.filaments = fil;
+  p.slots = slots;
+  p.colorNote = merged.length ? `Mehr als 4 Farben – der Drucker hat 4 Plätze im AMS. Gedruckt wird ${merged.join(', ')}.` : '';
 }
 
 /** Chargencode wie im Wissensspeicher (Datum-Drucker), falls keiner eingegeben ist. */
@@ -165,22 +224,6 @@ export function defaultCharge(d = new Date()) {
 }
 
 export const fmt = (v, d = 0) => (Math.round(v * 10 ** d) / 10 ** d).toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
-
-/** Echte Spannweite im gewählten Maßstab und eine kurze Einordnung (Faustwerte aus der Recherche). */
-export function realSpan(spanMM, scale, type, fieldMM = spanMM) {
-  const m = (spanMM * scale) / 1000;
-  const field = (fieldMM * scale) / 1000;
-  const notes = {
-    balken: field > 60 ? 'Einzelne Felder über etwa 50 m sind für Balken unüblich – mehr Pfeiler wirken echter.' : 'Typische Feldweite für Balkenbrücken.',
-    viadukt: 'Steinbögen haben meist 10–40 m Spannweite je Bogen.',
-    bogen: m > 600 ? 'Größer als die größten Bogenbrücken der Welt.' : 'Bogenbrücken reichen bis etwa 500–600 m.',
-    fachwerk: m > 300 ? 'Für eine einzelne Fachwerkspannweite sehr groß.' : 'Typische Größe für Fachwerkbrücken.',
-    stabbogen: m > 300 ? 'Für einen Stabbogen sehr groß.' : 'Typische Größe für Stabbogenbrücken.',
-    haenge: m < 300 ? 'Echte Hängebrücken lohnen sich meist erst bei großen Spannweiten.' : 'Typische Größe für Hängebrücken.',
-    schraegseil: m < 150 ? 'Schrägseilbrücken sind meist ab etwa 200 m wirtschaftlich.' : m > 1100 ? 'Größer als die größten Schrägseilbrücken.' : 'Typische Größe für Schrägseilbrücken.',
-  };
-  return { meters: m, note: notes[type] || '' };
-}
 
 /** Dateiname ohne Umlaute und Sonderzeichen. */
 export function safeName(s) {

@@ -56,7 +56,7 @@ def main():
             bt.wait_built(page)
             # alle Schritte nacheinander öffnen und prüfen
             small, fonts = set(), set()
-            for k in range(1, 7):
+            for k in range(1, 6):
                 page.evaluate(f"document.querySelector('#st{k}').open = true")
                 page.wait_for_timeout(120)
                 r = page.evaluate(LAYOUT)
@@ -110,8 +110,8 @@ def main():
         check(page.evaluate("window.__bg.view") == 'plates', 'Druckplatten per Tippen')
         page.screenshot(path=f'{OUT}/touch_platten.png')
         page.tap('.tabs button[data-tab="model"]')
-        page.tap('#st5 > summary'); page.wait_for_timeout(300)
-        check(page.evaluate("document.querySelector('#st5').open && !document.querySelector('#st1').open"), 'nur ein Schritt offen (Unterseite geöffnet, Tal und Brücke zu)')
+        page.tap('#st4 > summary'); page.wait_for_timeout(300)
+        check(page.evaluate("document.querySelector('#st4').open && !document.querySelector('#st1').open"), 'nur ein Schritt offen (Beschriftung geöffnet, Tal und Brücke zu)')
         page.tap('#uLine1'); page.keyboard.type('Anna & Ben'); page.locator('#uLine1').blur()
         page.wait_for_timeout(300)
         check(page.evaluate("window.__bg.params.under.line1") == 'Anna & Ben', 'Text per Tastatur eingegeben')

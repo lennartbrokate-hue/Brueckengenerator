@@ -1,18 +1,20 @@
 // app.js – Oberfläche: Eingaben, Berechnung im Worker, Vorschau und Downloads.
 import { Preview } from './preview.js';
-import { DEFAULTS, normalize, TYPES, FORMS, PRESETS, VERSION, fmt, safeName, realSpan, limits, ROT_DEG } from './params.js';
+import { DEFAULTS, normalize, TYPES, FORMS, PRESETS, VERSION, fmt, safeName, limits, ROT_DEG, activeRoles } from './params.js';
 
 const $ = (id) => document.getElementById(id);
 const KINDS = { PLA: 'PLA Basic', 'PLA-Matte': 'PLA Matte', 'PETG-HF': 'PETG HF' };
-const ROLES = [['valley', 'Valley'], ['water', 'Water'], ['bridge', 'Bridge']];
+const ROLES = [['valley', 'Valley'], ['meadow', 'Meadow'], ['water', 'Water'], ['road', 'Road'], ['bridge', 'Bridge']];
 const KEY = 'brueckengenerator.params';
 const RUN = 'brueckengenerator.running';
+const LOWMEM = 'brueckengenerator.mittel'; // nach einem Speicherabbruch immer mit Detailgrad „mittel“ rechnen
 const PAIRS = ['vTop', 'vDeep', 'vFloor', 'bWidth', 'bogenRise', 'fachwerkDepth', 'stabbogenRise', 'haengeSag'];
 const S = { params: null, worker: null, built: null, view: 'model', timer: null, seq: 0, preview: null };
 
 /** Handy oder schmales Fenster (wie im Topografie-Generator) */
 const isPhone = () => window.matchMedia('(max-width: 760px)').matches || (window.matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 820);
-const effectiveDetail = (d) => (d !== 'auto' ? d : isPhone() || (navigator.deviceMemory && navigator.deviceMemory <= 4) ? 'mittel' : 'hoch');
+const lowMem = () => { try { return !!localStorage.getItem(LOWMEM); } catch (e) { return false; } };
+const effectiveDetail = (d) => (d !== 'auto' ? d : isPhone() || lowMem() || (navigator.deviceMemory && navigator.deviceMemory <= 4) ? 'mittel' : 'hoch');
 
 // ---------------------------------------------------------------------------
 // Einstellungen ↔ Oberfläche
@@ -29,7 +31,7 @@ function segSet(id, v) { for (const b of $(id).querySelectorAll('button')) b.cla
 const segGet = (id) => { const b = $(id).querySelector('button.on'); return b ? b.dataset.v : null; };
 
 function toUI() {
-  const p = S.params, v = p.valley, b = p.bridge, q = p.print;
+  const p = S.params, v = p.valley, b = p.bridge, e = p.env;
   setVal('vLength', v.length); setVal('vDepth', v.depth); setVal('vHeight', v.height);
   setPair('vTop', v.topWidth); setPair('vDeep', v.valleyDepth); setPair('vFloor', v.floorWidth); setPair('bWidth', b.width);
   segSet('vForm', v.form);
@@ -39,16 +41,15 @@ function toUI() {
   for (const btn of $('bType').querySelectorAll('button')) btn.classList.toggle('on', btn.dataset.v === b.type);
   setVal('balkenField', b.balken.maxField); setVal('balkenPier', b.balken.pier); $('balkenHaunch').checked = b.balken.haunch;
   setVal('viaduktArch', b.viadukt.maxArch); setVal('viaduktTiers', b.viadukt.tiers);
-  setPair('bogenRise', b.bogen.rise); setVal('bogenSpacing', b.bogen.spacing);
+  setPair('bogenRise', b.bogen.rise); setVal('bogenSpacing', b.bogen.spacing); segSet('bogenSurface', b.bogen.surface);
   segSet('fachwerkPattern', b.fachwerk.pattern); setPair('fachwerkDepth', b.fachwerk.depth);
   setPair('stabbogenRise', b.stabbogen.rise); setVal('stabbogenSpacing', b.stabbogen.spacing);
   setPair('haengeSag', b.haenge.sag); setVal('haengeSide', b.haenge.side); setVal('haengeSpacing', b.haenge.spacing);
   segSet('schraegseilLayout', b.schraegseil.layout); setVal('schraegseilPylon', b.schraegseil.pylon); setVal('schraegseilSide', b.schraegseil.side); setVal('schraegseilSpacing', b.schraegseil.spacing);
-  setVal('scale', p.scale);
-  setVal('pPlate', q.plate); setVal('pDeck', q.deck); setVal('pMember', q.member); setVal('pFit', q.fit); setVal('pSeat', q.seat); setVal('pDetail', q.detail);
-  setVal('uLine1', p.under.line1); setVal('uLine2', p.under.line2); setVal('uMaker', p.under.maker); setVal('uCharge', p.under.charge);
+  $('eRoad').checked = e.road; $('eMeadow').checked = e.meadow; setVal('eMeadowD', e.meadowDepth); $('eTrees').checked = e.trees; segSet('eTreeDens', e.treeDensity);
+  setVal('uFront', p.under.front); setVal('uLine1', p.under.line1); setVal('uLine2', p.under.line2); setVal('uMaker', p.under.maker); setVal('uCharge', p.under.charge);
   for (const [role, id] of ROLES) {
-    const f = p.filaments[p.slots[role] - 1];
+    const f = p.colors[role];
     setVal('c' + id, f.color.toLowerCase()); setVal('l' + id, f.label); setVal('k' + id, f.kind || 'PLA');
   }
   refreshUI();
@@ -57,13 +58,7 @@ function toUI() {
 const n = (id) => +$(id).value;
 
 function fromUI() {
-  const roles = ROLES.map(([role, id]) => ({ role, color: $('c' + id).value.toUpperCase(), label: $('l' + id).value.trim(), kind: $('k' + id).value }));
-  const filaments = [], slots = {};
-  for (const r of roles) {
-    let i = filaments.findIndex((f) => f.color === r.color && f.kind === r.kind);
-    if (i < 0) { filaments.push({ color: r.color, label: r.label, kind: r.kind }); i = filaments.length - 1; }
-    slots[r.role] = i + 1;
-  }
+  const colors = Object.fromEntries(ROLES.map(([role, id]) => [role, { color: $('c' + id).value.toUpperCase(), label: $('l' + id).value.trim(), kind: $('k' + id).value }]));
   const typeBtn = $('bType').querySelector('button.on');
   const type = typeBtn ? typeBtn.dataset.v : 'bogen';
   S.params = normalize({
@@ -77,15 +72,15 @@ function fromUI() {
       type, width: n('bWidth'),
       balken: { maxField: n('balkenField'), pier: n('balkenPier'), haunch: $('balkenHaunch').checked },
       viadukt: { maxArch: n('viaduktArch'), tiers: $('viaduktTiers').value },
-      bogen: { rise: n('bogenRise'), spacing: n('bogenSpacing') },
+      bogen: { rise: n('bogenRise'), spacing: n('bogenSpacing'), surface: segGet('bogenSurface') },
       fachwerk: { pattern: segGet('fachwerkPattern'), depth: n('fachwerkDepth') },
       stabbogen: { rise: n('stabbogenRise'), spacing: n('stabbogenSpacing') },
       haenge: { sag: n('haengeSag'), side: n('haengeSide'), spacing: n('haengeSpacing') },
       schraegseil: { layout: segGet('schraegseilLayout'), pylon: n('schraegseilPylon'), side: n('schraegseilSide'), spacing: n('schraegseilSpacing') },
     },
-    print: { plate: n('pPlate'), deck: n('pDeck'), member: n('pMember'), fit: n('pFit'), seat: n('pSeat'), detail: $('pDetail').value },
-    under: { line1: $('uLine1').value, line2: $('uLine2').value, maker: $('uMaker').value, charge: $('uCharge').value },
-    scale: n('scale'), filaments, slots,
+    env: { road: $('eRoad').checked, meadow: $('eMeadow').checked, meadowDepth: n('eMeadowD'), trees: $('eTrees').checked, treeDensity: segGet('eTreeDens') },
+    under: { front: $('uFront').value, line1: $('uLine1').value, line2: $('uLine2').value, maker: $('uMaker').value, charge: $('uCharge').value },
+    colors,
   });
   // begrenzte Werte (z. B. Talbreite bei gedrehter Brücke) sofort in den Feldern zeigen
   const v = S.params.valley;
@@ -109,6 +104,19 @@ function geoText(m) {
   return parts.join(' · ');
 }
 
+/** Kurzfassung der Umgebung für das Ergebnis */
+function envText(m) {
+  const e = m.env || {};
+  const parts = [];
+  if (m.surface) parts.push(m.surface === 'stein' ? 'Brücke aus Naturstein (Fugen)' : 'Brücke aus Beton (runde Kanten)');
+  if (e.road) parts.push(e.roadOwn ? 'Straße in eigener Farbe' : 'Straße');
+  else if (e.roadWanted) parts.push('keine Straße (die Brücke reicht bis an den Rand)');
+  if (e.meadow) parts.push(`Wiese ab ${fmt(e.zB, 1)} mm Höhe`);
+  if (e.trees) parts.push(`${e.trees} Nadelbäume`);
+  if (e.front) parts.push(`Text vorn ${fmt(e.front, 1)} mm hoch`);
+  return parts.join(', ') || '–';
+}
+
 /** Sichtbarkeit, Grenzen der Regler und Kurzfassungen der Schritte. */
 function refreshUI() {
   const p = S.params, v = p.valley, b = p.bridge;
@@ -116,6 +124,15 @@ function refreshUI() {
   for (const el of document.querySelectorAll('.opt')) el.hidden = el.dataset.type !== b.type;
   $('floorRow').hidden = v.form !== 'sohle';
   $('riverRow').hidden = !v.river;
+  const e = p.env;
+  $('meadowRow').hidden = !e.meadow;
+  $('eTreeDens').hidden = !e.trees;
+  $('eMeadowDV').textContent = `${Math.round(e.meadowDepth * 100)} %`;
+  const act = new Set(activeRoles(p));
+  for (const [role, id] of ROLES) $('tr' + id).hidden = !act.has(role);
+  $('tdValley').textContent = e.meadow ? 'Tal (Fels)' : 'Tal';
+  $('colorNote').textContent = p.colorNote || '';
+  $('colorNote').hidden = !p.colorNote;
   $('typeInfo').textContent = `${T.info} ${T.mode === 'massiv' ? 'Druck: ein Teil, liegend.' : 'Druck: Bausatz aus flachen Teilen, verklebt ausliefern.'}`;
   const lim = limits(p);
   const maxTop = Math.floor(lim.maxTop);
@@ -125,22 +142,15 @@ function refreshUI() {
   $('vAsymV').textContent = fmt(v.asym, 2);
   $('vMeanderV').textContent = fmt(v.meander, 2);
   $('vRoughV').textContent = fmt(v.rough, 2);
-  for (const id of ['pPlate', 'pDeck', 'pFit']) $(id).disabled = T.mode === 'massiv';
-  const det = { balken: `Felder bis ${b.balken.maxField} mm`, viadukt: `Bögen bis ${b.viadukt.maxArch} mm`, bogen: `Pfeil 1 : ${fmt(b.bogen.rise, 1)}`, fachwerk: `${b.fachwerk.pattern[0].toUpperCase() + b.fachwerk.pattern.slice(1)}, 1 : ${fmt(b.fachwerk.depth, 1)}`, stabbogen: `Pfeil 1 : ${fmt(b.stabbogen.rise, 1)}`, haenge: `Durchhang 1 : ${fmt(b.haenge.sag, 1)}`, schraegseil: { harfe: 'Harfe', halbfaecher: 'Halbfächer', faecher: 'Fächer' }[b.schraegseil.layout] };
+  const det = { balken: `Felder bis ${b.balken.maxField} mm`, viadukt: `Bögen bis ${b.viadukt.maxArch} mm`, bogen: `Pfeil 1 : ${fmt(b.bogen.rise, 1)} · ${b.bogen.surface === 'stein' ? 'Stein' : 'Beton'}`, fachwerk: `${b.fachwerk.pattern[0].toUpperCase() + b.fachwerk.pattern.slice(1)}, 1 : ${fmt(b.fachwerk.depth, 1)}`, stabbogen: `Pfeil 1 : ${fmt(b.stabbogen.rise, 1)}`, haenge: `Durchhang 1 : ${fmt(b.haenge.sag, 1)}`, schraegseil: { harfe: 'Harfe', halbfaecher: 'Halbfächer', faecher: 'Fächer' }[b.schraegseil.layout] };
   const sum = {
     1: `${T.short} · ${v.length} × ${v.depth} × ${fmt(v.height, 1)} mm${v.rotate ? ` · ${ROT_DEG}°` : ''}`,
     2: det[b.type],
-    3: `${FORMS[v.form]}${v.river ? ' mit Fluss' : ''}`,
-    4: T.mode === 'massiv' ? `ein Teil · Spiel ${fmt(p.print.seat, 2)} mm` : `Bausatz · Spiel ${fmt(p.print.fit, 2)} mm`,
-    5: p.under.line1 || p.under.maker || '–',
-    6: ROLES.map(([r]) => p.filaments[p.slots[r] - 1].label || p.filaments[p.slots[r] - 1].color).join(' · '),
+    3: [FORMS[v.form] + (v.river ? ' mit Fluss' : ''), e.road ? 'Straße' : '', e.meadow ? 'Wiese' : '', e.trees ? 'Bäume' : ''].filter(Boolean).join(' · '),
+    4: p.under.front || p.under.line1 || p.under.maker || '–',
+    5: p.filaments.map((f) => f.label || f.color).join(' · '),
   };
   for (const [k, s] of Object.entries(sum)) document.querySelector(`[data-sum="${k}"]`).textContent = s;
-  if (S.built && S.built.meta.type === b.type) {
-    const m = S.built.meta;
-    const r = realSpan(m.span, p.scale, b.type, m.info.field || m.span);
-    $('realInfo').textContent = `Spannweite ${fmt(m.span, 1)} mm – im Maßstab 1:${fmt(p.scale)} etwa ${fmt(r.meters)} m. ${r.note}`;
-  } else $('realInfo').textContent = '';
 }
 
 /** Drehung ein: Tiefe bei Bedarf so weit erhöhen, dass die gedrehte Brücke samt Auflagern passt. */
@@ -204,7 +214,8 @@ function runWorker(msg, transfer = [], onProgress = null) {
   });
 }
 
-const MEM_MSG = 'Für diese Einstellungen reicht der Arbeitsspeicher dieses Geräts nicht. Bitte Detailgrad „mittel“ oder ein kleineres Modell wählen oder die Seite an einem PC öffnen.';
+const MEM_MSG = 'Für diese Einstellungen reichte der Arbeitsspeicher dieses Geräts nicht. Ab jetzt rechnet die Seite mit gröberem Raster (0,7 mm). Reicht das nicht, ein kleineres Modell wählen oder die Seite an einem PC öffnen.';
+const markLowMem = () => { try { localStorage.setItem(LOWMEM, '1'); } catch (e) { /* egal */ } };
 const isMemError = (m) => /memory|Speicher|allocation|out of bounds|RangeError/i.test(m || '');
 
 async function build(fromButton = false) {
@@ -232,7 +243,7 @@ async function build(fromButton = false) {
     if (mine !== S.worker) return;
     $('err').textContent = isMemError(e.message) ? MEM_MSG : 'Fehler: ' + e.message;
     $('err').hidden = false;
-    if (isMemError(e.message)) { S.worker.terminate(); S.worker = null; }
+    if (isMemError(e.message)) { S.worker.terminate(); S.worker = null; markLowMem(); }
   } finally {
     try { localStorage.removeItem(RUN); } catch (e) { /* egal */ }
     if (mine === S.worker || !S.worker) { $('busy').hidden = true; $('btnCancel').hidden = true; }
@@ -265,7 +276,8 @@ function showResult() {
     ['Spannweite', `${fmt(m.span, 1)} mm, Brücke ${fmt(m.bridgeLength, 1)} mm lang`],
     ['Teile', parts],
     ['Druckplatten', `${r.nPlates} (Tal${r.nPlates > 2 ? `, Brücke auf ${r.nPlates - 1} Platten` : ', Brücke'})`],
-    ['Farbwechsel', `${rep.swaps}${rep.swaps ? ' (nur in den Wasserschichten)' : ''}`],
+    ['Umgebung', envText(m)],
+    ['Farbwechsel', `${rep.swaps}${rep.swaps ? ' (je ca. 80 s, nur in wenigen Schichten)' : ''}`],
     ['Material', `ca. ${rep.material_g} g (Tal ${rep.valleyPlate.material_g} g, Brücke ${rep.bridgePlate.material_g} g)`],
     ['Druckzeit', `ca. ${hm(rep.time_s)} (Tal ${hm(rep.valleyPlate.time_s)}, Brücke ${hm(rep.bridgePlate.time_s)})`],
   ];
@@ -335,7 +347,7 @@ function wire() {
     el.addEventListener(el.type === 'range' || el.type === 'color' ? 'input' : 'change', changed);
   }
   $('vRotate').addEventListener('change', () => { onRotate(); changed(); });
-  for (const id of ['vForm', 'fachwerkPattern', 'schraegseilLayout']) {
+  for (const id of ['vForm', 'fachwerkPattern', 'schraegseilLayout', 'bogenSurface', 'eTreeDens']) {
     $(id).addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; segSet(id, b.dataset.v); changed(); });
   }
   $('bType').addEventListener('click', (e) => {
@@ -347,7 +359,7 @@ function wire() {
   });
   $('presets').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
-    PRESETS[b.dataset.p].colors.forEach(([c, l], i) => { const id = ROLES[i][1]; setVal('c' + id, c.toLowerCase()); setVal('l' + id, l); });
+    for (const [role, id] of ROLES) { const c = PRESETS[b.dataset.p].colors[role]; setVal('c' + id, c.color.toLowerCase()); setVal('l' + id, c.label); setVal('k' + id, c.kind); }
     changed();
   });
   $('btnDice').addEventListener('click', () => { $('vSeed').value = Math.floor(Math.random() * 99999); changed(); });
@@ -407,6 +419,7 @@ window.addEventListener('pagehide', () => { try { localStorage.removeItem(RUN); 
 let crashed = false;
 try { crashed = !!localStorage.getItem(RUN); localStorage.removeItem(RUN); } catch (e) { /* egal */ }
 if (crashed) {
+  markLowMem();
   $('err').textContent = 'Die letzte Berechnung wurde vom Browser abgebrochen. ' + MEM_MSG;
   $('err').hidden = false;
 } else build(false);

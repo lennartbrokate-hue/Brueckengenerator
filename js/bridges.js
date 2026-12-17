@@ -5,6 +5,7 @@
 //   verbunden über Zapfen in Schlitzen. Alle Teile liegen flach auf dem Druckbett.
 import * as G from './lib/geo.js';
 import { TYPES, BEARING } from './params.js';
+import { rng } from './terrain.js';
 
 const r02 = (v) => Math.round(v / 0.2) * 0.2;
 
@@ -88,6 +89,7 @@ export function buildBridge(p, V, E) {
   const ctx = { p, V, E, zTop, xL, xR, gap, zmin, L, uMin, uMax, warnings, info };
   if (gap < 10) warnings.push('Das Tal ist an der Brücke sehr schmal.');
   const res = mode === 'massiv' ? MASSIV[type](ctx) : bausatz(type, ctx);
+  if (mode === 'massiv') surface(ctx, res);
   res.mode = mode;
   res.type = type;
   res.warnings = warnings;
@@ -168,7 +170,7 @@ const MASSIV = {
     while (nt > 1 && H / nt < r + ct + 3) nt--;
     if (o.tiers !== 'auto' && nt < +o.tiers) warnings.push(`Für ${o.tiers} Etagen ist das Tal zu flach – ${nt} gebaut.`);
     const dz = H / nt;
-    const openings = [];
+    const openings = [], rings = [];
     for (let i = 0; i < nt; i++) {
       const zs = zs0 - i * dz;
       const bottom = i < nt - 1 ? zs0 - (i + 1) * dz + r + ct : zmin;
@@ -181,10 +183,11 @@ const MASSIV = {
         }
         // Öffnung: unten links → unten rechts → Bogen von rechts über den Scheitel nach links
         openings.push([[m - r, bottom], [m + r, bottom], ...arc.slice().reverse()]);
+        rings.push({ kind: 'arc', m, zs, r, t: ct });
       }
     }
     Object.assign(info, { arches: n, archSpan: fl - pw, tiers: nt, field: fl });
-    return { elev: finishMassiv(ctx, x0, x1, hd + ct, openings), x0, x1, deckH: hd, span: gap, field: fl };
+    return { elev: finishMassiv(ctx, x0, x1, hd + ct, openings), x0, x1, deckH: hd, span: gap, field: fl, rings, band: hd };
   },
 
   bogen(ctx) {
@@ -235,9 +238,109 @@ const MASSIV = {
       for (const c of sp.toPolygons()) if (Math.abs(area(c)) > 0.6) openings.push(c);
     }
     Object.assign(info, { archSpan: span, rise: f, ratio: span / f, columns: cols.length, arch: da });
-    return { elev: finishMassiv(ctx, x0, x1, hd, openings), x0, x1, deckH: hd, span: Math.max(span, xR - xL), field: span };
+    return { elev: finishMassiv(ctx, x0, x1, hd, openings), x0, x1, deckH: hd, span: Math.max(span, xR - xL), field: span, rings: [{ kind: 'curve', axis, da }], band: hd };
   },
 };
+
+// ---------------------------------------------------------------------------
+// Oberfläche massiver Brücken (seit 1.2): Naturstein mit Fugen oder Beton mit runden Kanten
+// ---------------------------------------------------------------------------
+/** Stein oder Beton je Typ: Viadukt immer Stein, Balken immer Beton, Bogen wählbar. */
+export function surfaceOf(p) {
+  const t = p.bridge.type;
+  if (t === 'viadukt') return 'stein';
+  if (t === 'bogen') return p.bridge.bogen.surface;
+  return TYPES[t].mode === 'massiv' ? 'beton' : null;
+}
+
+export const JOINT = { top: 0.6, bed: 0.8, depth: 0.6 }; // Fugenbreite oben / am Druckbett, Tiefe
+const COURSE = 2.8; // Höhe einer Quaderschicht
+
+function surface(ctx, res) {
+  const kind = surfaceOf(ctx.p);
+  res.surface = kind;
+  if (kind === 'beton') {
+    // Kanten der Ansicht runden (in der Druckebene); die Längskanten rundet model.js Schicht für Schicht
+    const r = ctx.p.bridge.type === 'balken' ? 1.0 : 0.6;
+    const o = G.opened(res.elev, 2 * r, 16);
+    res.elev = G.clean2(G.closed(o, 2 * r, 16), 0.5);
+    res.roundR = ctx.p.bridge.type === 'balken' ? 1.0 : 0.8;
+  } else if (kind === 'stein') {
+    const seed = ctx.p.valley.seed;
+    res.joints = { top: stoneJoints(res, JOINT.top, seed), bed: stoneJoints(res, JOINT.bed, seed), depth: JOINT.depth };
+  }
+}
+
+/**
+ * Fugenbild auf der Ansicht: Keilsteine strahlenförmig in den Bogenringen, Quader in
+ * versetzten Schichten (Länge zufällig 3,8–8 mm), darüber das Gesimsband der Fahrbahn mit
+ * langen Abdecksteinen. w = Fugenbreite. Ergebnis: Fläche der Fugen (in der Ansicht).
+ */
+function stoneJoints(res, w, seed) {
+  const E = res.elev;
+  const R = rng(seed * 31 + 17);
+  const [xA, zA, xB, zT] = G.bounds2(E);
+  const ringC = [], vous = [];
+  for (const g of res.rings || []) {
+    if (g.kind === 'arc') {
+      const out = [], inn = [];
+      const ro = g.r + g.t;
+      for (let k = 0; k <= 40; k++) {
+        const a = (Math.PI * k) / 40;
+        out.push([g.m + ro * Math.cos(a), g.zs + ro * Math.sin(a)]);
+        inn.push([g.m + g.r * Math.cos(a), g.zs + g.r * Math.sin(a)]);
+      }
+      ringC.push([...out, ...inn.reverse()]);
+      let n = Math.max(5, Math.round((Math.PI * (g.r + g.t / 2)) / 2.8));
+      if (n % 2 === 0) n++; // ungerade: Schlussstein genau im Scheitel
+      for (let j = 1; j < n; j++) {
+        const a = (Math.PI * j) / n;
+        vous.push(segC([g.m + (g.r - 1) * Math.cos(a), g.zs + (g.r - 1) * Math.sin(a)], [g.m + (ro + 0.2) * Math.cos(a), g.zs + (ro + 0.2) * Math.sin(a)], w));
+      }
+      strokeC(out, w, vous); // Rücken des Bogenrings
+    } else if (g.kind === 'curve') {
+      const ext = offsetCurve(g.axis, g.da / 2), int = offsetCurve(g.axis, -g.da / 2);
+      ringC.push([...ext, ...int.slice().reverse()]);
+      strokeC(ext, w, vous);
+      strokeC(int, w, vous);
+      let acc = 0;
+      for (let k = 1; k < g.axis.length - 1; k++) {
+        const a = g.axis[k - 1], b = g.axis[k], c = g.axis[k + 1];
+        acc += Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (acc < 2.8) continue;
+        acc = 0;
+        const dx = c[0] - a[0], dz = c[1] - a[1], l = Math.hypot(dx, dz) || 1;
+        const nx = -dz / l, nz = dx / l, h = g.da / 2 + 0.3;
+        vous.push(segC([b[0] - nx * h, b[1] - nz * h], [b[0] + nx * h, b[1] + nz * h], w));
+      }
+    }
+  }
+  const rings = ringC.length ? G.offset2(region(ringC), 0.3, 'Round', 12) : null;
+  // Quader: waagerechte Lagerfugen und versetzte Stoßfugen, von der Fahrbahn abwärts
+  const segs = [];
+  const zBand = zT - (res.band || 2.4);
+  for (let z = zBand; z > zA - COURSE; z -= COURSE) {
+    segs.push(segC([xA - 1, z], [xB + 1, z], w));
+    let x = xA - R() * 6;
+    while (x < xB) {
+      x += 3.8 + R() * 4.2;
+      segs.push(segC([x, z - COURSE - 0.05], [x, z + 0.05], w));
+    }
+  }
+  // Gesims: lange Abdecksteine über der obersten Lagerfuge
+  for (let x = xA + 2 + R() * 6; x < xB; x += 8 + R() * 4) segs.push(segC([x, zBand], [x, zT + 1], w));
+  let J = region(segs);
+  if (rings) {
+    J = G.diff2(J, rings);
+    J = G.union2([J, G.inter2(region(vous), rings)]);
+  }
+  J = G.inter2(J, E);
+  // Stege zwischen Fuge und Außenkante, die dünner als 0,5 mm wären, gehören zur Fuge
+  // (nur echte Stege: Rechenreste unter 0,03 mm entlang der Umrisse bleiben weg)
+  const rest = G.diff2(E, J);
+  const thin = G.opened(G.diff2(rest, G.opened(rest, 0.5, 8, 'Miter')), 0.03, 4, 'Miter');
+  return G.clean2(G.union2([J, thin]), 0.05);
+}
 
 // ---------------------------------------------------------------------------
 // Bausätze: zwei Ansichten mit Fahrbahnträger, Zapfen-Schlitzen und Knotenblechen

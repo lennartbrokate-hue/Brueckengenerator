@@ -147,7 +147,14 @@ export function reportText(rep, res) {
   L.push(`Brückengenerator ${rep.version} – Prüfbericht`, `Erstellt: ${rep.created}`, '');
   L.push(`Modell: ${rep.title}`, `Brücke: ${m.typeLabel} (${m.mode === 'massiv' ? 'ein Teil, liegend gedruckt' : 'Bausatz aus flachen Teilen'})`);
   L.push(`Tal: ${p.valley.length} × ${p.valley.depth} mm, Hochfläche ${fmt(m.valley.height, 1)} mm, Talgrund ${fmt(m.valley.floor, 1)} mm`);
-  L.push(`Spannweite: ${fmt(m.span, 1)} mm, Brückenlänge ${fmt(m.bridgeLength, 1)} mm – im Maßstab 1:${m.scale} etwa ${fmt(m.realSpan)} m. ${m.realNote}`);
+  L.push(`Spannweite: ${fmt(m.span, 1)} mm, Brückenlänge ${fmt(m.bridgeLength, 1)} mm${m.surface ? ` – Oberfläche ${m.surface === 'stein' ? 'Naturstein mit Fugen (0,6 mm tief)' : 'Beton mit gerundeten Kanten'}` : ''}`);
+  const env = m.env || {};
+  const envParts = [];
+  if (env.road) envParts.push(`Straße auf ${fmt(env.zRoad, 1)} mm${env.roadOwn ? ' in eigener Farbe (oberste 0,6 mm)' : ''}, Mittellinie eingeprägt`);
+  if (env.meadow) envParts.push(`Wiese ab ${fmt(env.zB, 1)} mm (eine Farbgrenze)`);
+  if (env.trees) envParts.push(`${env.trees} Nadelbäume`);
+  if (env.front) envParts.push(`Text vorn ${fmt(env.front, 1)} mm hoch eingeprägt`);
+  if (envParts.length) L.push(`Umgebung: ${envParts.join(', ')}`);
   L.push(`Charge (Unterseite): ${m.charge}`);
   L.push('', 'Platte 1 – Tal:');
   for (const q of rep.valley) L.push(`  ${q.name}: Filament ${q.filament}, ${fmt(q.volume_cm3, 2)} cm³, ${q.triangles} Dreiecke, ${q.bodies} Körper${q.openEdges ? `, ${q.openEdges} offene Kanten` : ''}`);
@@ -158,7 +165,7 @@ export function reportText(rep, res) {
   L.push('', `Gesamt (Richtwert, noch nicht an Probedrucken geeicht): ca. ${rep.material_g} g, ${hm(rep.time_s)}`);
   const f = m.fit || {};
   L.push('', `Passprobe im Rechner (Schnittvolumen, soll 0 sein): Brücke/Tal ${fmt(f.valley || 0, 2)} mm³${m.mode === 'bausatz' ? `, Fahrbahnplatte/Ansichten ${fmt(f.deck || 0, 2)} mm³, Querriegel/Ansichten ${fmt(f.beams || 0, 2)} mm³` : ''}`);
-  L.push(`Spiele: Brücke im Tal ${fmt(p.print.seat, 2)} mm je Seite${m.mode === 'bausatz' ? `, Zapfen ${fmt(p.print.fit, 2)} mm je Seite` : ''} – Startwerte, noch nicht im Druck erprobt.`);
+  L.push(`Spiele (fest): Brücke im Tal ${fmt(p.print.seat, 2)} mm je Seite${m.mode === 'bausatz' ? `, Zapfen ${fmt(p.print.fit, 2)} mm je Seite, Ansichten ${fmt(p.print.plate, 1)} mm, Fahrbahnplatte ${fmt(p.print.deck, 1)} mm, Seile ab ${fmt(p.print.member, 1)} mm` : ''} – Startwerte, noch nicht im Druck erprobt.`);
   L.push('', 'Zusammenbau:', ...assemblyText(res).map((s) => '  - ' + s));
   L.push('', 'Hinweise:', ...(rep.warnings.length ? rep.warnings.map((w) => '  - ' + w) : ['  keine']));
   L.push('', 'Prüfung:', ...(rep.issues.length ? rep.issues.map((w) => '  - ' + w) : ['  ohne Fehler']));

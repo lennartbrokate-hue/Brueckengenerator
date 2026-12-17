@@ -39,7 +39,8 @@ for (const type of which === 'alle' ? Object.keys(TYPES) : which.split(',')) {
     const proj = makeProjectFile(res, null);
     const ms = Date.now() - t0;
     const m = res.meta;
-    console.log(`${type.padEnd(12)} ${form.padEnd(8)} ${ms} ms  Spannweite ${m.span.toFixed(1)} mm (≈ ${Math.round(m.realSpan)} m), Brücke ${m.bridgeLength.toFixed(1)} mm, Teile ${m.parts.map((x) => `${x.count}× ${x.name} ${x.size.join('×')}`).join(', ')}`);
+    console.log(`${type.padEnd(12)} ${form.padEnd(8)} ${ms} ms  Spannweite ${m.span.toFixed(1)} mm, Brücke ${m.bridgeLength.toFixed(1)} mm, Teile ${m.parts.map((x) => `${x.count}× ${x.name} ${x.size.join('×')}`).join(', ')}`);
+    console.log(`   Umgebung ${JSON.stringify(m.env)} Oberfläche ${m.surface} Teile Tal: ${res.valleyParts.map((q) => q.name + '→F' + q.slot).join(', ')}`);
     console.log(`   Info ${JSON.stringify(m.info, (k, v) => (typeof v === 'number' ? Math.round(v * 10) / 10 : v))}`);
     console.log(`   Platten: Tal + ${res.bridgePlates.length} Brücke, Wechsel ${rep.swaps}, Material ${rep.material_g} g, Zeit ${(rep.time_s / 3600).toFixed(1)} h, Probleme: ${rep.issues.length ? rep.issues.join('; ') : 'keine'}`);
     if (res.warnings.length) console.log('   Hinweise: ' + res.warnings.join(' | '));

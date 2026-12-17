@@ -22,8 +22,12 @@ const CASES = [
   { name: 'klein', valley: { length: 100, depth: 40, height: 40, topWidth: 60, valleyDepth: 30 } },
   { name: 'asymmetrisch, gewunden, rau', valley: { asym: 1, meander: 1, rough: 1, seed: 1234 } },
   { name: 'glatt ohne Fluss', valley: { rough: 0, meander: 0, river: false } },
-  { name: 'breite Brücke, dicke Platten', valley: {}, bridge: { width: 50 }, print: { plate: 3.2, deck: 3.2, member: 2, fit: 0.4, seat: 0.6 } },
-  { name: 'schmale Brücke, feine Teile', valley: {}, bridge: { width: 12 }, print: { plate: 1.6, deck: 1.6, member: 0.8, fit: 0.1, seat: 0.1 } },
+  { name: 'breite Brücke, Bogen in Stein', valley: {}, bridge: { width: 50, bogen: { surface: 'stein' } } },
+  { name: 'schmale Brücke, Text vorn lang', valley: {}, bridge: { width: 12 }, under: { front: 'Brücke zwischen Rostock und Warnemünde 2026' } },
+  { name: 'ohne Umgebung', valley: {}, env: { road: false, meadow: false, trees: false } },
+  { name: 'Straße eigene Farbe, viele Bäume, Text', valley: {}, env: { treeDensity: 'viel' }, under: { front: 'Anna & Ben' }, colors: { road: { color: '#000000', label: 'Schwarz' }, bridge: { color: '#8E9089', label: 'Grau' } } },
+  { name: 'Bäume ohne Wiese, ohne Straße', valley: { rough: 1 }, env: { road: false, meadow: false, trees: true, treeDensity: 'viel' } },
+  { name: 'Wiese tief, 5 Farben', valley: {}, env: { meadowDepth: 0.8 }, colors: { road: { color: '#000000', label: 'Schwarz' }, bridge: { color: '#C12E1F', label: 'Rot' } } },
   { name: 'hohes Tal (Viadukt-Etagen)', valley: { height: 150, valleyDepth: 135, topWidth: 150 }, bridge: { viadukt: { tiers: 'auto' } } },
   { name: '30° gedreht, Tiefe 100', valley: { rotate: true, depth: 100 } },
   { name: '30° gedreht, Tiefe 70 (begrenzt)', valley: { rotate: true } },
@@ -36,16 +40,22 @@ const t0 = Date.now();
 for (const c of CASES) {
   for (const type of Object.keys(TYPES)) {
     n++;
-    const params = { name: c.name, valley: c.valley, bridge: { ...(c.bridge || {}), type }, print: c.print || {}, under: { line1: 'Test' } };
+    const params = { name: c.name, valley: c.valley, bridge: { ...(c.bridge || {}), type }, print: c.print || {}, env: c.env || {}, colors: c.colors || {}, under: { line1: 'Test', ...(c.under || {}) } };
     try {
       const t = Date.now();
       const res = buildModel(params);
       const rep = makeReport(res);
       makeProjectFile(res, null);
+      // Umgebung: wenige Farbwechsel (keine Farbe, die in jeder Schicht wechselt), höchstens 4 Filamente
+      const envBad = [];
+      if (rep.swaps > 16) envBad.push(`${rep.swaps} Wechsel`);
+      if (res.params.filaments.length > 4) envBad.push('mehr als 4 Filamente');
+      if (params.under.front && !res.meta.env.front && !res.warnings.some((w) => /Text vorn/.test(w))) envBad.push('Text vorn fehlt ohne Hinweis');
+      rep.issues.push(...envBad);
       const ok = !rep.issues.length && !res.warnings.some((w) => /über den Rand/.test(w));
       if (!ok) bad++;
       const f = res.meta.fit;
-      console.log(`${ok ? 'ok ' : 'XX '} ${c.name.padEnd(30)} ${type.padEnd(12)} ${String(Date.now() - t).padStart(5)} ms  Platten ${rep.plates}  Teile ${res.printItems.map((x) => x.count).reduce((a, b2) => a + b2, 0)}  Schnitt ${f.valley.toFixed(2)}/${(f.deck || 0).toFixed(2)}/${(f.beams || 0).toFixed(2)}  dünn ${res.meta.thin.toFixed(2)} mm²${rep.issues.length ? '  ' + rep.issues.join('; ') : ''}${res.warnings.length ? '  [' + res.warnings.join(' | ') + ']' : ''}`);
+      console.log(`${ok ? 'ok ' : 'XX '} ${c.name.padEnd(30)} ${type.padEnd(12)} ${String(Date.now() - t).padStart(5)} ms  Platten ${rep.plates}  Teile ${res.printItems.map((x) => x.count).reduce((a, b2) => a + b2, 0)}  Schnitt ${f.valley.toFixed(2)}/${(f.deck || 0).toFixed(2)}/${(f.beams || 0).toFixed(2)}  dünn ${res.meta.thin.toFixed(2)} mm²  Wechsel ${rep.swaps}  Bäume ${res.meta.env.trees}${res.meta.env.road ? ' Straße' : ''}${res.meta.env.front ? ' Text ' + res.meta.env.front : ''}${rep.issues.length ? '  ' + rep.issues.join('; ') : ''}${res.warnings.length ? '  [' + res.warnings.join(' | ') + ']' : ''}`);
     } catch (e) {
       bad++;
       console.log(`ERR ${c.name.padEnd(30)} ${type.padEnd(12)} ${e.message}`);

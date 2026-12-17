@@ -57,15 +57,19 @@
     <div class="opt" data-type="balken">
       <div class="row"><label>Größte Feldweite<input id="balkenField" type="number" inputmode="numeric" min="15" max="200" step="1"></label><label>Pfeilerbreite<input id="balkenPier" type="number" inputmode="decimal" min="2.4" max="12" step="0.1"></label></div>
       <label class="check"><input id="balkenHaunch" type="checkbox"> Vouten (Verstärkung an den Pfeilern)</label>
+      <p class="hint">Beton: glatt, alle Kanten mit 1 mm gerundet.</p>
     </div>
     <div class="opt" data-type="viadukt">
       <div class="row"><label>Größte Bogenweite<input id="viaduktArch" type="number" inputmode="numeric" min="10" max="80" step="1"></label>
         <label>Etagen<select id="viaduktTiers"><option value="auto">automatisch</option><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label></div>
+      <p class="hint">Naturstein: Keilsteine um jeden Bogen, Quader in versetzten Reihen und ein Gesims unter der Fahrbahn – 0,6 mm tief auf beiden Seiten eingeprägt.</p>
     </div>
     <div class="opt" data-type="bogen">
       <label>Pfeilverhältnis (Bogenhöhe : Spannweite)</label>
       <div class="row"><span class="unit">1 :</span><input id="bogenRiseR" type="range" min="2.5" max="9" step="0.1"><input id="bogenRise" class="num" type="number" inputmode="decimal" min="2.5" max="9" step="0.1"></div>
       <div class="row"><label>Abstand der Ständer<input id="bogenSpacing" type="number" inputmode="decimal" min="5" max="25" step="0.5"></label><span></span></div>
+      <label>Oberfläche</label>
+      <div class="seg" id="bogenSurface"><button data-v="beton">Beton (glatt)</button><button data-v="stein">Naturstein</button></div>
     </div>
     <div class="opt" data-type="fachwerk">
       <label>Fachwerk</label>
@@ -89,12 +93,10 @@
       <div class="row"><label>Pylonhöhe (Anteil)<input id="schraegseilPylon" type="number" inputmode="decimal" min="0.12" max="0.4" step="0.01"></label><label>Seilabstand<input id="schraegseilSpacing" type="number" inputmode="decimal" min="4" max="25" step="0.5"></label></div>
       <div class="row"><label>Seitenfelder (Anteil)<input id="schraegseilSide" type="number" inputmode="decimal" min="0.05" max="0.5" step="0.05"></label><span></span></div>
     </div>
-    <label>Maßstab (nur für die Angabe der echten Größe)</label>
-    <div class="row"><span class="unit">1 :</span><input id="scale" type="number" inputmode="numeric" min="50" max="50000" step="50"></div>
-    <p class="hint" id="realInfo"></p>
+    <p class="hint">Alle Brückenteile liegen flach auf dem Druckbett – keine Stützen. Massive Brücken sind ein Teil und liegen auf der Seite; Bausätze bestehen aus zwei Ansichten, der Fahrbahnplatte und Querriegeln.</p>
   </details>
 
-  <details id="st3"><summary><b>3</b> Gelände <small data-sum="3"></small></summary>
+  <details id="st3"><summary><b>3</b> Gelände und Umgebung <small data-sum="3"></small></summary>
     <label>Talgrund verschieben (links … rechts)</label>
     <div class="row"><input id="vAsym" type="range" min="-1" max="1" step="0.05"><span class="unit" id="vAsymV"></span></div>
     <label>Windung des Tals</label>
@@ -105,40 +107,37 @@
     <div class="row"><input id="vSeed" class="num" type="number" inputmode="numeric" min="0" max="99999" step="1"><button id="btnDice" title="Neue Felsstruktur">Neu würfeln</button></div>
     <label class="check"><input id="vRiver" type="checkbox"> Fluss im Talgrund</label>
     <div id="riverRow" class="row"><label>Flussbreite<input id="vRiverW" type="number" inputmode="decimal" min="3" max="20" step="0.5"></label><span></span></div>
+    <label class="check"><input id="eRoad" type="checkbox"> Straße zur Brücke</label>
+    <p class="hint" id="roadHint">Von beiden Brückenenden bis an den Rand, mit eingeprägter Mittellinie. Hänge- und Schrägseilbrücken reichen mit Seitenfeldern und Ankern meist bis an den Rand – dann bleibt kein Platz für eine Straße.</p>
+    <label class="check"><input id="eMeadow" type="checkbox"> Wiese oben, Fels unten</label>
+    <div id="meadowRow"><label>Wiese reicht am Hang hinab (Anteil der Taltiefe)</label>
+      <div class="row"><input id="eMeadowD" type="range" min="0.05" max="0.8" step="0.05"><span class="unit" id="eMeadowDV"></span></div></div>
+    <label class="check"><input id="eTrees" type="checkbox"> Nadelbäume</label>
+    <div class="seg" id="eTreeDens"><button data-v="wenig">wenige</button><button data-v="mittel">mittel</button><button data-v="viel">viele</button></div>
+    <p class="hint">Straße und Wiese kosten nur wenige Farbwechsel, weil ihre Farbe waagerecht wechselt. Die Bäume haben die Farbe der Wiese (ohne Wiese die des Tals) und stehen nur auf der Wiese – so kommen keine Wechsel dazu.</p>
   </details>
 
-  <details id="st4"><summary><b>4</b> Druck und Passung <small data-sum="4"></small></summary>
-    <div class="row">
-      <label>Dicke der Ansichten<input id="pPlate" type="number" inputmode="decimal" min="1.6" max="4" step="0.2"></label>
-      <label>Fahrbahnplatte<input id="pDeck" type="number" inputmode="decimal" min="1.6" max="3.2" step="0.2"></label>
-    </div>
-    <div class="row">
-      <label>Mindeststärke Seile/Stäbe<input id="pMember" type="number" inputmode="decimal" min="0.8" max="3" step="0.1"></label>
-      <label>Spiel Zapfen je Seite<input id="pFit" type="number" inputmode="decimal" min="0.05" max="0.5" step="0.05"></label>
-    </div>
-    <div class="row">
-      <label>Spiel Brücke im Tal<input id="pSeat" type="number" inputmode="decimal" min="0.1" max="0.8" step="0.05"></label>
-      <label>Detailgrad des Tals<select id="pDetail"><option value="auto">automatisch</option><option value="hoch">hoch (0,5 mm)</option><option value="mittel">mittel (0,7 mm)</option></select></label>
-    </div>
-    <p class="hint">Alle Brückenteile liegen flach auf dem Druckbett – keine Stützen, keine Überhänge. Massive Brücken (Balken, Viadukt, Bogen) sind ein Teil und liegen auf der Seite. Bausätze bestehen aus zwei Ansichten, der Fahrbahnplatte und Querriegeln. Die Auflager auf den Hochflächen sind fest 10 mm lang. Die Spiele sind Startwerte und noch nicht im Druck erprobt. „Automatisch“ rechnet auf dem Handy mit „mittel“ (schneller, weniger Speicher).</p>
-  </details>
-
-  <details id="st5"><summary><b>5</b> Unterseite <small data-sum="5"></small></summary>
-    <label>Zeile 1 (z. B. Namen)<input id="uLine1" type="text" maxlength="60" autocomplete="off"></label>
-    <label>Zeile 2 (z. B. Datum)<input id="uLine2" type="text" maxlength="60" autocomplete="off"></label>
+  <details id="st4"><summary><b>4</b> Beschriftung <small data-sum="4"></small></summary>
+    <label>Text vorn (z. B. Namen, Ort oder Datum)<input id="uFront" type="text" maxlength="40" autocomplete="off"></label>
+    <p class="hint">Wird 0,8 mm tief in die Vorderseite des Tals geprägt, nach innen abgestuft (druckt ohne Stützen) – mittig, wo das Gelände hoch genug ist. Ein Name macht das Stück zur personalisierten Ware (Widerruf, Wissensspeicher Dokument 03). Keine Namen bekannter Brücken.</p>
+    <label>Unterseite, Zeile 1 (z. B. Namen)<input id="uLine1" type="text" maxlength="60" autocomplete="off"></label>
+    <label>Unterseite, Zeile 2 (z. B. Datum)<input id="uLine2" type="text" maxlength="60" autocomplete="off"></label>
     <label>Hersteller<input id="uMaker" type="text" maxlength="60" autocomplete="off"></label>
     <label>Charge<input id="uCharge" type="text" maxlength="60" placeholder="automatisch: Datum-P1S" autocomplete="off"></label>
     <p class="hint">Wird 0,6 mm tief und gespiegelt in den Boden des Tals geprägt. Hersteller und Chargencode gehören nach der Produktsicherheitsverordnung ans Produkt (Wissensspeicher Dokument 03); die volle Anschrift kann auf den Beileger.</p>
   </details>
 
-  <details id="st6"><summary><b>6</b> Farben <small data-sum="6"></small></summary>
+  <details id="st5"><summary><b>5</b> Farben <small data-sum="5"></small></summary>
     <div class="chips" id="presets"></div>
     <table id="fil"><tbody>
-      <tr><td>Tal</td><td><input type="color" id="cValley"></td><td><input type="text" id="lValley"></td><td><select id="kValley"></select></td></tr>
-      <tr><td>Wasser</td><td><input type="color" id="cWater"></td><td><input type="text" id="lWater"></td><td><select id="kWater"></select></td></tr>
-      <tr><td>Brücke</td><td><input type="color" id="cBridge"></td><td><input type="text" id="lBridge"></td><td><select id="kBridge"></select></td></tr>
+      <tr id="trValley"><td id="tdValley">Tal</td><td><input type="color" id="cValley"></td><td><input type="text" id="lValley"></td><td><select id="kValley"></select></td></tr>
+      <tr id="trMeadow"><td>Wiese, Bäume</td><td><input type="color" id="cMeadow"></td><td><input type="text" id="lMeadow"></td><td><select id="kMeadow"></select></td></tr>
+      <tr id="trWater"><td>Wasser</td><td><input type="color" id="cWater"></td><td><input type="text" id="lWater"></td><td><select id="kWater"></select></td></tr>
+      <tr id="trRoad"><td>Straße</td><td><input type="color" id="cRoad"></td><td><input type="text" id="lRoad"></td><td><select id="kRoad"></select></td></tr>
+      <tr id="trBridge"><td>Brücke</td><td><input type="color" id="cBridge"></td><td><input type="text" id="lBridge"></td><td><select id="kBridge"></select></td></tr>
     </tbody></table>
-    <p class="hint">Gleiche Farbe bei Tal und Wasser = einfarbiges Tal ohne Farbwechsel. Die Brücke liegt auf einer eigenen Platte und braucht keinen Wechsel.</p>
+    <p class="note" id="colorNote" hidden></p>
+    <p class="hint">Gleiche Farben teilen sich ein Filament – höchstens 4 (AMS). Hat die Straße die Farbe der Hochfläche (Wiese, ohne Wiese Tal), bleibt nur die eingeprägte Mittellinie und es kommen keine Wechsel dazu; sonst etwa 4. Die Brücke liegt auf einer eigenen Platte und braucht keinen Wechsel.</p>
   </details>
 
   <div id="actions">

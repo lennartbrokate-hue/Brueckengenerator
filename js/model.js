@@ -8,9 +8,11 @@ import * as G from './lib/geo.js';
 import { ZU } from './lib/geo.js';
 import { textStraight, hasFont } from './lib/text.js';
 import { BED, EXCLUDE, layerFilaments, swapEstimate, towerEstimate, flushMatrix } from './lib/checks.js';
-import { normalize, TYPES, VERSION, defaultCharge, realSpan } from './params.js';
-import { makeValley, makeFrame, envelope, heightSolid, cellFor } from './terrain.js';
+import { normalize, TYPES, VERSION, defaultCharge } from './params.js';
+import { makeValley, makeFrame, envelope, heightSolid, cellFor, flattenRoad, placeTrees, treeProfile } from './terrain.js';
 import { buildBridge, boxC } from './bridges.js';
+
+const r02 = (v) => Math.round(v / 0.2) * 0.2;
 
 // ---------------------------------------------------------------------------
 // Hilfen
@@ -20,6 +22,117 @@ function placeXZ(cs, w, yFront) {
   const m = G.track(cs.extrude(w));
   const mat = [1, 0, 0, 0, 0, 0, 1 / ZU, 0, 0, -1, 0, 0, 0, yFront + w, 0, 1];
   return G.track(m.transform(mat));
+}
+
+/** Druckkörper (liegend, Z in Schichteinheiten) in die Einbaulage: Druckbett = Rückseite, oben = Vorderseite. */
+function placeBody(body, W, yFront) {
+  const mat = [1, 0, 0, 0, 0, 0, 1 / ZU, 0, 0, -ZU, 0, 0, 0, yFront + W, 0, 1];
+  return G.track(body.transform(mat));
+}
+
+/**
+ * Massive Brücke als Druckkörper, liegend über die Brückenbreite W. Beton: Längskanten Schicht für
+ * Schicht gerundet (oben Viertelkreis, am Druckbett 45°-Fase, sonst wäre es ein Überhang).
+ * Stein: Fugen auf beiden Ansichtsseiten eingeprägt (am Druckbett breiter).
+ */
+function massivBody(B, W) {
+  let body;
+  if (B.roundR) {
+    const R = B.roundR, n = Math.round(W / 0.2);
+    const d = [];
+    for (let k = 0; k < n; k++) {
+      const bed = Math.max(0, R - (k + 1) * 0.2);
+      const dz = (k + 0.5) * 0.2 - (W - R);
+      const top = dz > 0 ? R - Math.sqrt(Math.max(0, R * R - dz * dz)) : 0;
+      d.push(Math.round(Math.max(bed, top) * 100) / 100);
+    }
+    const parts = [];
+    for (let k0 = 0, k = 1; k <= n; k++) {
+      if (k < n && d[k] === d[k0]) continue;
+      const cs = d[k0] > 0 ? G.offset2(B.elev, -d[k0], 'Round', 16) : B.elev;
+      parts.push(G.slab(cs, k0 * 0.2, k * 0.2));
+      k0 = k;
+    }
+    body = G.union3(parts);
+  } else body = G.slab(B.elev, 0, W);
+  if (B.joints) {
+    const dj = B.joints.depth;
+    body = G.diff3(body, G.slab(B.joints.bed, -0.2, dj));
+    body = G.diff3(body, G.slab(B.joints.top, W - dj, W + 0.2));
+    body = G.clean3(body, 0.02); // lose Kleinstteile an Fugen entfernen
+  }
+  return body;
+}
+
+/** Rechteck in örtlichen Koordinaten (u, v) als Fläche im Block. */
+function localRect(F, u0, u1, v0, v1) {
+  return G.poly2([[[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(([u, v]) => F.toBlock(u, v))], 'NonZero');
+}
+
+/** Nadelbäume als Körper (Drehkörper aus treeProfile, Z in Schichteinheiten). */
+function treeSolids(trees) {
+  const list = [];
+  for (const t of trees) {
+    const prof = treeProfile(t.r, t.h).map(([r, z]) => [r, z / ZU]);
+    const cs = G.poly2([prof], 'Positive');
+    const m = G.track(cs.revolve(16));
+    list.push(G.track(m.translate([t.x, t.y, t.z0 / ZU])));
+  }
+  return list.length ? G.union3(list) : null;
+}
+
+/**
+ * Text vorn: in die Stirnseite des Tals geprägt, dort wo das Gelände an der Vorderkante hoch
+ * genug ist (bevorzugt mittig). Versalhöhe 7 mm, bei Platzmangel kleiner bis 3,4 mm.
+ */
+function frontText(text, V, L, warnings) {
+  const T = String(text || '').trim();
+  if (!T || !hasFont('fira-b')) return null;
+  const { g, Z } = V;
+  const hAt = (x) => {
+    const i0 = Math.max(0, Math.floor((x - 0.5) / g.c)), i1 = Math.min(g.nx - 1, Math.ceil((x + 0.5) / g.c));
+    let m = Infinity;
+    for (let i = i0; i <= i1; i++) m = Math.min(m, Z[i]);
+    return m;
+  };
+  const base = 3; // Abstand vom Druckbett
+  for (let cap = 7; cap >= 3.39; cap -= 0.4) {
+    const t = textStraight(T, 'fira-b', cap, 0, 0, 0.2);
+    if (t.cs.isEmpty()) return null;
+    const b = G.bounds2(t.cs);
+    const tw = b[2] - b[0], th = b[3] - b[1];
+    const need = base + th + 2.2;
+    const runs = [];
+    let a = null;
+    for (let x = 4; x <= L - 4 + 1e-6; x += 0.5) {
+      const ok = hAt(x) >= need;
+      if (ok && a === null) a = x;
+      if (a !== null && (!ok || x + 0.5 > L - 4 + 1e-6)) { runs.push([a, ok ? x : x - 0.5]); a = null; }
+    }
+    let pick = null;
+    for (const [r0, r1] of runs) if (r0 <= L / 2 - tw / 2 - 1 && r1 >= L / 2 + tw / 2 + 1) pick = L / 2;
+    if (pick === null) {
+      let best = null;
+      for (const r of runs) if (r[1] - r[0] >= tw + 2 && (!best || r[1] - r[0] > best[1] - best[0])) best = r;
+      if (best) pick = (best[0] + best[1]) / 2;
+    }
+    if (pick === null) continue;
+    return { cs: G.translate2(t.cs, pick - (b[0] + b[2]) / 2, base - b[1]), cap };
+  }
+  warnings.push('Der Text vorn passt nicht an die Vorderseite und entfällt – kürzer schreiben oder das Tal flacher bzw. das Modell höher wählen.');
+  return null;
+}
+
+/** Hohlraum der Schrift in der Vorderwand: 0,8 mm tief, Decke steigt 45° ab – keine Brücken, keine Stützen. */
+function frontCavity(cs) {
+  const parts = [];
+  for (let k = 0; k < 4; k++) {
+    const reg = G.inter2(cs, G.translate2(cs, 0, -(k + 1) * 0.2));
+    if (reg.isEmpty()) continue;
+    const y0 = k === 0 ? -0.5 : k * 0.2;
+    parts.push(placeXZ(reg, (k + 1) * 0.2 - y0, y0));
+  }
+  return G.union3(parts);
 }
 
 /** Körper aus örtlichen Koordinaten (u, v) in den Block drehen (Drehung um die Blockmitte). */
@@ -176,14 +289,35 @@ export function buildModel(pIn, progress = () => {}) {
 
   // ---- Taschen im Tal: alles über der Unterkante der Brücke im Brückenstreifen entfernen
   progress('Auflager', 0.35);
-  const env = lowerEnvelope(B.elev, B.x0 - 1, B.x1 + 1);
+  const lenv = lowerEnvelope(B.elev, B.x0 - 1, B.x1 + 1);
   const top = V.zTop + 40;
   const pts = [];
-  for (let k = 0; k < env.n; k++) if (Number.isFinite(env.B[k])) pts.push([env.x0 + k * env.dx, Math.min(env.B[k], top - 1)]);
+  for (let k = 0; k < lenv.n; k++) if (Number.isFinite(lenv.B[k])) pts.push([lenv.x0 + k * lenv.dx, Math.min(lenv.B[k], top - 1)]);
   const cutCS = G.poly2([[...pts, [pts[pts.length - 1][0], top], [pts[0][0], top]]], 'Positive');
   // Spiel zur Seite und nach unten, dann um das Spiel anheben: waagerechte Auflager tragen genau
   const cutOff = G.translate2(G.offset2(cutCS, seat, 'Miter'), 0, seat);
   const cut = toBlock3(placeXZ(cutOff, W + 2 * seat, yc - W / 2 - seat), F);
+
+  // ---- Umgebung: Straße einebnen (vor dem Geländekörper), Bäume setzen
+  const env = p.env;
+  const zRoad = B.mode === 'massiv' ? V.zTop : r02(V.zTop - B.kit.lip - B.kit.cl);
+  const hasRoadL = env.road && B.x0 - F.uMinB > 3, hasRoadR = env.road && F.uMaxB - B.x1 > 3;
+  if (hasRoadL || hasRoadR) flattenRoad(V, hasRoadL ? B.x0 + 0.5 : -Infinity, hasRoadR ? B.x1 - 0.5 : Infinity, yc, W / 2, zRoad);
+  const T = v.valleyDepth;
+  let zB = null;
+  if (env.meadow) {
+    zB = r02(Math.min(V.zTop - 1.2, Math.max(V.zFloor + 1, V.zTop - env.meadowDepth * T)));
+    if (env.road) zB = Math.min(zB, r02(zRoad - 0.8));
+  }
+  let trees = [];
+  if (env.trees) {
+    trees = placeTrees(V, {
+      seed: v.seed, density: env.treeDensity, yc, keep: env.road ? W / 2 + 5.5 : -1,
+      zMin: zB != null ? zB + 0.6 : V.zTop - 1.5,
+    });
+    // ohne Straße nur den Bereich der Brücke frei halten
+    if (!env.road) trees = trees.filter((t) => { const [u, vv] = F.toLocal(t.x, t.y); return u < B.x0 - 4 - t.r || u > B.x1 + 4 + t.r || Math.abs(vv - yc) > W / 2 + 4 + t.r; });
+  }
 
   // ---- Gelände
   progress('Gelände', 0.45);
@@ -204,7 +338,53 @@ export function buildModel(pIn, progress = () => {}) {
   const lines = [p.under.line1, p.under.line2, [p.under.maker, charge ? 'Charge ' + charge : ''].filter(Boolean).join(' · ')];
   const txt = underText(lines, L, D, warnings);
   if (txt) terrain = G.diff3(terrain, G.slab(txt, 0, 0.6));
+  // Text vorn (Stirnseite)
+  const ft = frontText(p.under.front, V, L, warnings);
+  if (ft) terrain = G.diff3(terrain, frontCavity(ft.cs));
+
+  // Straße: Mittellinie eingeprägt (0,4 mm), eigene Farbe in den obersten 0,6 mm
+  const sv = p.slots.valley, sw = p.slots.water, sm = p.slots.meadow, sr = p.slots.road;
+  const plateauSlot = zB != null ? sm : sv;
+  let road = null;
+  if (hasRoadL || hasRoadR) {
+    const block = G.rect2(L + 0.02, D + 0.02, L / 2, D / 2);
+    const strips = [], dashes = [];
+    if (hasRoadR) {
+      strips.push(localRect(F, B.x1 - 0.5, F.uMaxB + 2, yc - W / 2, yc + W / 2));
+      for (let u = B.x1 + 3; u < F.uMaxB; u += 6) dashes.push(localRect(F, u, u + 3, yc - 0.4, yc + 0.4));
+    }
+    if (hasRoadL) {
+      strips.push(localRect(F, F.uMinB - 2, B.x0 + 0.5, yc - W / 2, yc + W / 2));
+      for (let u = B.x0 - 3; u > F.uMinB; u -= 6) dashes.push(localRect(F, u - 3, u, yc - 0.4, yc + 0.4));
+    }
+    const strip = G.inter2(G.union2(strips), block);
+    const dash = G.inter2(G.union2(dashes), block);
+    terrain = G.diff3(terrain, G.slab(dash, zRoad - 0.4, zRoad + 0.6));
+    if (sr !== plateauSlot) {
+      road = G.inter3(terrain, G.slab(strip, zRoad - 0.6, zRoad + 0.2));
+      terrain = G.diff3(terrain, road);
+      road = G.clean3(G.tidy3(road), 0.02);
+      if (road.isEmpty()) road = null;
+    }
+  }
+
+  // Wiese oben, Fels unten: eine waagerechte Farbgrenze bei zB
+  let meadow = null;
   terrain = G.clean3(G.tidy3(terrain), 0.05);
+  if (zB != null) {
+    const low = G.slab(G.rect2(L + 2, D + 2, L / 2, D / 2), -0.2, zB);
+    meadow = G.diff3(terrain, low);
+    terrain = G.inter3(terrain, low);
+  }
+  // Bäume: Farbe der Wiese (sonst des Tals), nie unter der Farbgrenze
+  if (trees.length) {
+    let tm = treeSolids(trees);
+    tm = G.diff3(tm, cut);
+    if (zB != null) { tm = G.diff3(tm, G.slab(G.rect2(L + 2, D + 2, L / 2, D / 2), -0.2, zB)); meadow = G.union3([meadow, tm]); }
+    else terrain = G.union3([terrain, tm]);
+  }
+  terrain = G.clean3(G.tidy3(terrain), 0.05);
+  if (meadow) meadow = G.clean3(G.tidy3(meadow), 0.05);
   if (water) water = G.clean3(G.tidy3(water), 0.02);
 
   // ---- Brücke: Teile für die Vorschau (eingebaut) und für den Druck (liegend)
@@ -213,8 +393,8 @@ export function buildModel(pIn, progress = () => {}) {
   const assembled = [];
   const printItems = [];
   if (B.mode === 'massiv') {
-    assembled.push({ key: 'bridge', name: 'Brücke', slot: sb, mesh: toBlock3(placeXZ(B.elev, W, yc - W / 2), F) });
-    const pm = G.slab(B.elev, 0, W);
+    const pm = massivBody(B, W);
+    assembled.push({ key: 'bridge', name: 'Brücke', slot: sb, mesh: toBlock3(placeBody(pm, W, yc - W / 2), F) });
     printItems.push({ key: 'bridge', name: 'Brücke (liegend)', count: 1, mesh: pm });
   } else {
     const K = B.kit;
@@ -248,12 +428,19 @@ export function buildModel(pIn, progress = () => {}) {
 
   // ---- Platte 1: Tal
   progress('Platten', 0.75);
-  const sv = p.slots.valley, sw = p.slots.water;
-  const valleyParts = [{ key: 'valley', name: 'Tal', slot: sv, mesh: terrain }];
+  const valleyParts = [{ key: 'valley', name: zB != null ? 'Tal (Fels)' : 'Tal', slot: sv, mesh: terrain }];
+  if (meadow && !meadow.isEmpty()) valleyParts.push({ key: 'meadow', name: trees.length ? 'Wiese und Bäume' : 'Wiese', slot: sm, mesh: meadow });
   if (water && !water.isEmpty()) valleyParts.push({ key: 'water', name: 'Wasser', slot: sw, mesh: water });
+  if (road) valleyParts.push({ key: 'road', name: 'Straße', slot: sr, mesh: road });
   for (const vp of valleyParts) vp.arrays = G.meshArrays(vp.mesh);
-  const zMax = V.zTop + 2;
-  const ranges = valleyParts.map((vp) => ({ slot: vp.slot, ranges: [vp.key === 'water' ? [V.zBed, V.zw] : [0, zMax]] }));
+  const zMax = Math.max(V.zTop + 2, ...valleyParts.map((vp) => G.bbox3(vp.mesh)[5])) + 0.2;
+  const rangeOf = (vp) => {
+    if (vp.key === 'water') return [V.zBed, V.zw];
+    if (vp.key === 'road') return [zRoad - 0.6, zRoad];
+    if (vp.key === 'meadow') return [zB, zMax];
+    return [0, zB != null ? zB : zMax];
+  };
+  const ranges = valleyParts.map((vp) => ({ slot: vp.slot, ranges: [rangeOf(vp)] }));
   const layers = layerFilaments(ranges);
   const colors = p.filaments.map((f) => f.color);
   const flush = flushMatrix(colors);
@@ -290,7 +477,7 @@ export function buildModel(pIn, progress = () => {}) {
   const fit = {};
   const vInter = (a, b) => (a.isEmpty() || b.isEmpty() ? 0 : G.vol3(G.inter3(a, b)));
   const bridgeAll = G.union3(assembled.map((a) => a.mesh));
-  fit.valley = vInter(terrain, bridgeAll) + (water ? vInter(water, bridgeAll) : 0);
+  fit.valley = valleyParts.reduce((acc, vp) => acc + vInter(vp.mesh, bridgeAll), 0);
   if (B.mode === 'bausatz') {
     const elevs = G.union3(assembled.filter((a) => a.key.startsWith('elev')).map((a) => a.mesh));
     const deck = assembled.find((a) => a.key === 'deck');
@@ -307,11 +494,11 @@ export function buildModel(pIn, progress = () => {}) {
 
   // ---- Kennwerte
   const span = B.span;
-  const real = realSpan(span, p.scale, br.type, B.field || span);
   const vol = (list) => list.reduce((s, x) => s + G.vol3(x.mesh) * (x.count || 1), 0);
   const meta = {
     version: VERSION, type: br.type, typeLabel: TYPES[br.type].label, mode: B.mode,
-    span, realSpan: real.meters, realNote: real.note, scale: p.scale,
+    span, surface: B.surface || null,
+    env: { roadWanted: env.road, road: !!(hasRoadL || hasRoadR), roadOwn: !!road, zRoad, meadow: zB != null, zB, trees: trees.length, front: ft ? Math.round(ft.cap * 10) / 10 : 0 },
     bridgeLength: B.x1 - B.x0, x0: B.x0, x1: B.x1, xL: E.xL, xR: E.xR, gap: E.xR - E.xL,
     valley: { length: L, depth: D, height: V.zTop, floor: V.zFloor, water: V.zw },
     info: B.info, charge, rotate: F.deg, hMax: F.hMax, beams: B.beams ? B.beams.length : 0, tabs: B.tabs ? B.tabs.length : 0,
