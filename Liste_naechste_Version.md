@@ -26,7 +26,32 @@ Wünsche und offene Punkte. Neue Wünsche aus dem Chat hier und im Wissensspeich
 - **Geländer:** Bausatz als niedrige Kante auf der Fahrbahnplatte, massive Brücken mit zwei flachen Leisten zum Ankleben.
 - Nicht empfohlen: Laternen, Fahrzeuge (zu fein bzw. Spielzeug-Eindruck), Wasserfall in Wasserfarbe am Hang (Wechsel in jeder Schicht).
 
-## Offen (Stand 16.12.2026)
+## Wünsche von Lennart (17.12.2026)
+
+- **Steinbogen braucht mehr Struktur,** damit er richtig nach Steinen aussieht.
+- **Schritt „Druck und Passung“ weglassen** – sinnvolle Werte fest als Standard hinterlegen.
+- **Maßstab weglassen.**
+- **Balkenbrücke bleibt glatt** (soll Beton darstellen), **aber die Balken am Rand abrunden.**
+- Gern weitere Ideen, was sich anpassen oder erweitern lässt und gut passt.
+
+**Umsetzung dazu (Claude, 17.12.2026 – Vorschlag):**
+
+- **Steinstruktur (Steinbogen-Viadukt):** Fugen auf beiden Ansichtsseiten eingeprägt, 0,4–0,6 mm tief: Keilsteine strahlenförmig um jeden Bogen, Quader in versetzten Reihen (ca. 3 mm hoch, 4–8 mm lang, Längen mit Zufallszahl), Gesimsband unter der Fahrbahn. Die Brücke liegt beim Druck auf der Seite: Auf der oberen Seite werden die Fugen sauber; auf der Seite am Druckbett sind sie Lücken in den ersten Schichten – dort 0,8 mm breit, damit der erste Layer sie nicht zudrückt. Keine Stützen, kein Farbwechsel.
+- **Druck und Passung:** Schritt entfällt (dann 5 Schritte). Fest: Ansichten 2,4 mm, Fahrbahnplatte 2,0 mm, Seile und Streben 1,2 mm, Spiel der Zapfen 0,2 mm, Spiel in den Taschen 0,3 mm, Detailgrad automatisch (PC hoch, Handy mittel). Nach dem Probedruck passt Claude die Werte im Code an. Gespeicherte Einstellungen mit anderen Werten werden auf die Standardwerte gesetzt.
+- **Maßstab:** entfällt samt der Angabe „entspricht real … m“.
+- **Gerundete Betonkanten (Balkenbrücke):** alle Außenkanten mit ca. 1 mm Radius – lange Kanten an Fahrbahn und Trägerunterseite, Pfeilerkanten, Ecken an Vouten und Trägerenden. Beim Druck liegt die Brücke auf der Seite: oben echte Rundung, am Druckbett eine 45°-Fase gleicher Größe (eine Rundung wäre dort ein Überhang); bei 1 mm sieht man den Unterschied kaum. Die Rundung entsteht Schicht für Schicht (0,2 mm).
+
+**Weitere Vorschläge (Claude, 17.12.2026 – noch nicht entschieden):**
+
+- **Oberfläche Stein oder Beton** auch für die Bogenbrücke wählbar (Stein mit Fugen wie beim Viadukt, Beton glatt mit gerundeten Kanten).
+- **Bogenform beim Viadukt:** Rundbogen, Segmentbogen (flacher) oder Spitzbogen – alles in der Druckebene, also ohne Überhang.
+- **Wellen im Wasser:** feine Linien 0,2 mm tief in die Wasseroberfläche geprägt – nur Form, kein zusätzlicher Farbwechsel.
+- **Name vorn auf dem Sockel:** Text (z. B. Namen, Ort, Datum) in die vordere Stirnseite des Tals geprägt, vertieft und nach innen abgestuft wie bei den Schildern (Dokument 08) – ohne Farbwechsel. Echte Personalisierung (Geschenk, Ausnahme vom Widerrufsrecht, Dokument 03); Namen bekannter Brücken weiter nicht verwenden.
+- **Jahreszeiten-Farbvorlagen** zusammen mit „Wiese oben, Fels unten“: z. B. Winter (oben Weiß als Schnee), Herbst (Ocker), Sommer (Grün).
+- **Bild speichern:** die 3D-Ansicht als PNG herunterladen (zum Verschicken an Kund:innen; fürs Angebot weiter Fotos vom echten Druck, Dokument 08).
+- **Tal leichter (Offen 2)** bleibt der größte Hebel für Preis und Druckzeit: Das Tal macht über 90 % von Material und Zeit aus.
+
+## Offen (Stand 17.12.2026)
 
 1. **Probedruck und Bambu Studio:** Projektdatei öffnen, beide Platten slicen; ein massives Modell (z. B. Bogenbrücke) und einen Bausatz (z. B. Hängebrücke) drucken, gern auch gedreht. Seite auf einem echten Handy (iPhone/Safari, Android/Chrome) ausprobieren. Prüfen: Sitz der Brücke in den Taschen (Spiel 0,3 mm), Zapfen in den Schlitzen (Spiel 0,2 mm), Stabilität der 1,2-mm-Seile und -Hänger, Lesbarkeit der Unterseite. Danach Spiele, Mindeststärken und die Formel für Material und Druckzeit anpassen.
 2. **Tal leichter machen:** Der Talblock ist bei 200 × 70 × 70 mm schwer (ca. 200 g, 5–6 h), gedreht mit 100 mm Tiefe noch schwerer (ca. 300 g, 8 h). Möglich: innen hohl mit Rippen, dünnerer Sockel, Option „nur Talstreifen“ (weniger Tiefe).
